@@ -1,6 +1,6 @@
 // Опрос «Этапы прогресса» (страница /#/progress-survey): вопросы, снимок профиля и проверка ответов — в core (survey/progress.js).
 // Проходится один раз: на ник (ответы хранятся по нику) и на браузер (cookie). Анкета отправляется целиком.
-// GET  /api/progress-survey?nick=  → анкета под игрока (строки этажей и т. п. по его профилю), прошёл ли уже
+// GET  /api/progress-survey?nick=  → анкета под игрока (строки этажей и т. п. по его профилю), прошёл ли уже; &check=1 — только «прошёл ли»
 // POST /api/progress-survey/submit → { nick, answers, seconds }
 // GET  /api/progress-survey/stats | results.csv | results.json — только владелец (не друзья и не «просмотр сервера»)
 import fs from 'node:fs';
@@ -58,6 +58,8 @@ export function mountProgressSurveyRoutes(app, { express, store, view, clientIp 
     if (!nick) return res.json({ id: SURVEY_ID, done: false, form: null });
     if (!NICK.test(nick)) return res.status(400).json({ error: 'Такого ника не бывает в Minecraft' });
     if (store.has(nick)) return res.json({ id: SURVEY_ID, done: true, nickDone: true });
+    // Лёгкая проверка для приглашения пройти опрос: без загрузки профиля
+    if (req.query.check) return res.json({ id: SURVEY_ID, done: false });
     const { snap, error } = await snapOf(nick);
     if (error === 'NOT_FOUND' || error === 'BAD_NAME') return res.status(404).json({ error: 'Игрок с таким ником не найден' });
     res.json({ id: SURVEY_ID, done: false, nick: snap?.nick || nick, profileOk: !!snap, me: snap ? { sb: snap.sb, cata: snap.cata, tier: snap.tier, mode: snap.mode } : null, form: formFor(snap) });

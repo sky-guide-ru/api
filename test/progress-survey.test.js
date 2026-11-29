@@ -43,6 +43,8 @@ test('опрос прогресса: анкета под ник, отправк�
     assert.equal((await post(url('/api/progress-survey/submit'), { nick: 'steve', answers: ANSWERS })).status, 409, 'тот же ник другим регистром');
     assert.equal((await post(url('/api/progress-survey/submit'), { nick: 'Alex', answers: ANSWERS }, 'sb_psurvey=1')).status, 409, 'тот же браузер');
     assert.equal((await (await fetch(url('/api/progress-survey?nick=Steve'))).json()).done, true);
+    const chk = await (await fetch(url('/api/progress-survey?nick=Alex&check=1'))).json();
+    assert.deepEqual([chk.done, chk.form], [false, undefined], 'проверка без анкеты и без профиля');
   } finally { srv.close(); }
 });
 
