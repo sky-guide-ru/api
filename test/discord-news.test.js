@@ -57,3 +57,9 @@ test('карточка: ссылки ведут на разделы сайта, 
   assert.equal(en.embeds.length, 2);
   assert.match(en.embeds[1].description, /https:\/\/x\.ru\/en\/#\/roadmap/);
 });
+
+test('время у новости в Discord — момент отправки, а не полночь даты', () => {
+  const at = Date.UTC(2026, 10, 29, 11, 52);
+  const m = siteNewsMessage(N('a'), { siteUrl: 'https://x.ru', now: at });
+  assert.equal(m.embeds[0].timestamp, '2026-11-29T11:52:00.000Z');
+});

@@ -38,14 +38,14 @@ export function discordText(s, base) {
 }
 
 /** Сообщение для новости сайта: русская карточка и, если есть перевод, английская */
-export function siteNewsMessage(e, { siteUrl, translate = null }) {
+export function siteNewsMessage(e, { siteUrl, translate = null, now = Date.now() }) {
   const card = (t, base, kind, more) => ({
     title: plainNews(t(e.title)).slice(0, 256),
     url: `${base}/#/news`,
     description: e.items.map(i => `• ${discordText(t(i), base)}`).join('\n').slice(0, 4000),
     color: COLOR[e.kind] ?? COLOR.new,
     footer: { text: `${kind} · ${more}` },
-    timestamp: `${e.date}T00:00:00.000Z`,
+    timestamp: new Date(now).toISOString(), // время отправки: в новости есть только дата, и полночь UTC у всех показывалась одним временем
   });
   const ru = card(s => s, siteUrl, KIND_RU[e.kind] || 'Новое', 'Новости Sky Guide');
   const embeds = [ru];
