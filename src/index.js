@@ -442,7 +442,7 @@ app.use('/api', (req, res, next) => {
   req.sbSelf = self;
   // Вкладка в фоне (клиент шлёт X-SB-Hidden: 1): данные отдаём из кэша, ради неё лимит Hypixel не тратим
   const visible = req.get('X-SB-Hidden') !== '1';
-  req.sbView = async ({ force = false } = {}) => {
+  req.sbView = async ({ force = false, peek = false } = {}) => {
     // Гость без ника не получает «профиль по умолчанию» (это профиль владельца) — сайт просит ввести ник
     if (!want && req.sbGuest) { const e = new Error('Введи ник игрока'); e.code = 'NO_PLAYER'; throw e; }
     if (!want || players.isOwner(want)) {
@@ -453,9 +453,9 @@ app.use('/api', (req, res, next) => {
     }
     // Свой профиль друга обновляется чаще (раз в минуту, пока открыт), чужие — раз в 3 минуты
     const t0 = Date.now();
-    const v = await players.get(want, { force, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force });
+    const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force });
     // Кэш профилей: данные собраны до этого запроса — ушли сразу из памяти; собраны сейчас — ждали Hypixel
-    perf.profileView(!!v.member && v.updatedAt < t0);
+    if (!peek) perf.profileView(!!v.member && v.updatedAt < t0);
     // У друзей с аккаунтом сайт хранит историю постоянно: она видна только им самим и владельцу
     // Ник берём уже определённый (по uuid или русской раскладке спросить могли иначе)
     const hideTracked = !self && !u?.admin && [want.player, v.player?.name, fixNick(want.player)].some(n => n && auth.users.get(n));
@@ -825,7 +825,7 @@ mountCollectRoutes(app, { getUuid: async req => (await req.sbView()).member?.uui
 mountHiddenRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
 mountHeroBgRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
 // План покупок с правками игрока: убрать шаг, добавить свою вещь (у гостя список в браузере, сервер только считает)
-mountCartRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest, price: buyPriceOf, name: id => itemName(id)?.replace(/§./g, '') || id,
+mountCartRoutes(app, { getView: (req, o) => req.sbView(o), isGuest: req => !!req.sbGuest, price: buyPriceOf, name: id => itemName(id)?.replace(/§./g, '') || id,
   items: () => neu.items, constants: () => neu.constants });
 // Чек-лист улучшений своих экземпляров предмета: /api/item/:id/upgrades (для выбранного игрока — своего или друга)
 mountNewsRoutes(app, { skyblockNews, // «Новости»: журнал изменений сайта, GET /api/news (записи — server/news/entries.js)
