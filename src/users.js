@@ -16,6 +16,10 @@ const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
 
 // Друзья, которым при первом запуске заводятся аккаунты без пароля (пароль владелец выдаёт на странице «Аккаунты»).
 // Список не хранится в коде: SEED_FRIENDS в .env, формат «Ник:Профиль,Ник2:Профиль».
+/** Роли: admin — владелец; friend — друг (свой профиль и чат советчика); viewer — только смотрит страницу «Сервер», без советчика */
+export const ROLES = ['friend', 'viewer', 'admin'];
+const roleOf = r => (ROLES.includes(r) ? r : 'friend');
+
 export const parseSeedFriends = raw => String(raw || '').split(',').map(x => x.trim()).filter(Boolean)
   .map(x => { const [name, profile = ''] = x.split(':').map(t => t.trim()); return { name, profile }; })
   .filter(f => /^[A-Za-z0-9_]{1,16}$/.test(f.name));
@@ -165,7 +169,7 @@ export function createUserStore(o) {
       name = String(name || '').trim();
       if (!validNick(name)) throw new Error('Ник: латиница, цифры и _, до 16 символов');
       if (find(name)) throw new Error(tx`Аккаунт ${name} уже есть`);
-      const u = { name, role: role === 'admin' ? 'admin' : 'friend', profile: String(profile || '').trim().slice(0, 40), hash: null, ver: 1, sid: newSid(), mustChange: true, createdAt: now() };
+      const u = { name, role: roleOf(role), profile: String(profile || '').trim().slice(0, 40), hash: null, ver: 1, sid: newSid(), mustChange: true, createdAt: now() };
       data.users.push(u); save();
       return pub(u);
     },
@@ -181,7 +185,7 @@ export function createUserStore(o) {
         if (v != null && !Number.isFinite(v)) throw new Error('Лимит ИИ: число в долларах, например 0.05 (или пусто — по умолчанию)');
         u.dailyUsd = v == null ? null : Math.max(0, Math.min(5, v));
       }
-      if ('role' in patch && key(u.name) !== key(owner.name)) u.role = patch.role === 'admin' ? 'admin' : 'friend';
+      if ('role' in patch && key(u.name) !== key(owner.name)) u.role = roleOf(patch.role);
       save();
       return pub(u);
     },

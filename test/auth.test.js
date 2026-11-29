@@ -470,3 +470,20 @@ test('профиль друга с опечаткой: владелец види
   html = await flashOf(await formPost(base, '/account/users/update', { name: 'Friend4ik', profile: 'Kiwi' }, { cookie }));
   assert.match(html, /Сохранено: Friend4ik/);
 }));
+
+test('роль «просмотр сервера»: видит «Сервер», но не советчика и не действия владельца', () => {
+  const store = createUserStore({ file: path.join(tmp(), 'users.json'), ownerName: 'OwnerCat' });
+  assert.equal(store.add({ name: 'Watcher', role: 'viewer' }).role, 'viewer');
+  assert.equal(store.update('Watcher', { role: 'hacker' }).role, 'friend');
+  assert.equal(store.update('Watcher', { role: 'viewer' }).role, 'viewer');
+  const auth = createAuth({ PLAYER: 'OwnerCat', PUBLIC_VIEW: '0' }, {});
+  const run = (mw, req) => { let code = 200; mw(req, { status: c => { code = c; return { json: () => {} }; } }, () => {}); return code; };
+  const viewer = { sbUser: { name: 'Watcher', viewer: true, admin: false } };
+  const friend = { sbUser: { name: 'Pal', admin: false } };
+  assert.equal(run(auth.requireServerView, viewer), 200);
+  assert.equal(run(auth.requireServerView, friend), 403);
+  assert.equal(run(auth.requireServerView, { sbGuest: true, sbUser: null }), 403);
+  assert.equal(run(auth.requireAdmin, viewer), 403);
+  assert.equal(run(auth.noViewer, viewer), 403);
+  assert.equal(run(auth.noViewer, friend), 200);
+});
