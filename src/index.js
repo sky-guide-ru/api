@@ -80,6 +80,7 @@ import { mountCalendarRoutes, createCalendar } from './mount/calendar.js';
 import { electionNow } from '@sky-guide/core/calendar/election-store.js';
 import { mountNewsRoutes } from './mount/news.js';
 import { createSurveyStore, mountSurveyRoutes } from './survey/index.js';
+import { createProgressSurveyStore, mountProgressSurveyRoutes } from './survey/progress.js';
 import { mountPublicRoutes, renderIndexHtml, createGuestLimiter, publicConfig } from './public.js';
 import { mountLegalRoutes, hiddenPlayers } from './legal.js';
 import { createLeaderboard, createHiddenFilter, mountLeaderboardRoutes, leaderboardView } from './leaderboard.js';
@@ -611,6 +612,8 @@ const feedback = createFeedback({ dataDir: config.dataDir });
 mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
 mountSurveyRoutes(app, { express, store: createSurveyStore(config.dataDir), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru') });
+// Опрос «Этапы прогресса» (/#/progress-survey): один раз на ник и браузер, итоги — только владельцу (data/progress-survey.json)
+mountProgressSurveyRoutes(app, { express, store: createProgressSurveyStore(config.dataDir), view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name) });
 app.get('/api/players/stats', (req, res) => res.json(players.stats()));
 mountLeaderboardRoutes(app, { board, express, isAdmin: req => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin) });
 
