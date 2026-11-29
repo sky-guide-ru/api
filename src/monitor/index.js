@@ -449,6 +449,25 @@ export function createMonitor({
       .map(({ recent, ...g }) => ({ ...g, last10m: recent.filter(t => now - t < 10 * MIN).length, sections: top(g.sections, 3).map(([k]) => k) }));
   }
 
+  // Столбик графика: для подсказки — посетители, /en/, телефон, 3 страны и просмотры по часам
+  const dayBrief = d => ({ day: d.day, visitors: d.visitors, views: d.views, en: d.langs?.en || 0, mobile: d.devices?.mobile || 0, nicks: nickCount(d),
+    errors: d.errors.client + d.errors.server, countries: top(d.countries, 3), hours: Array.isArray(d.hours) && d.hours.length === 24 ? d.hours : null });
+  // «Сегодня» сравниваем со вчера к этому же часу: по часам хранятся только просмотры
+  function sameHourViews(d) {
+    if (!Array.isArray(d?.hours) || d.hours.length !== 24) return { views: undefined };
+    return { views: d.hours.slice(0, hourIn(clock(), tz) + 1).reduce((a, b) => a + b, 0) };
+  }
+
+  /** Весь блок «Посещения» за один день из последних 90 (клик по столбику) и сравнение с днём раньше */
+  function dayStatsOf(k) {
+    rotate();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(k)) || k > today || k <= dayKey(clock() - KEEP_DAYS * DAY, tz)) return null;
+    const d = loadDay(k), p = loadDay(prevDay(k));
+    const x = sumDays([p]);
+    return { day: k, stats: sumDays([d]), hours: dayBrief(d).hours, prevHours: dayBrief(p).hours,
+      prev: k === today ? sameHourViews(p) : { visitors: x.visitors, views: x.views, mobile: x.devices.mobile, en: x.langs.en, nicks: x.nicks.distinct } };
+  }
+
   /** Для страницы «Сервер» (только владелец) */
   function summary() {
     rotate();
@@ -458,8 +477,8 @@ export function createMonitor({
     const brief = l => { const x = sumDays(l); return { visitors: x.visitors, views: x.views, mobile: x.devices.mobile, en: x.langs.en, nicks: x.nicks.distinct }; };
     return {
       tz, today: sumDays([cur]), yesterday: sumDays([days30[1]]), week: sumDays(days30.slice(0, 7)), month: sumDays(days30), quarter: sumDays(all),
-      prev: { yesterday: brief([all[2]]), week: brief(all.slice(7, 14)), month: brief(all.slice(30, 60)) },
-      days: all.map(d => ({ day: d.day, visitors: d.visitors, views: d.views, en: d.langs?.en || 0, nicks: nickCount(d), errors: d.errors.client + d.errors.server })).reverse(),
+      prev: { today: sameHourViews(all[1]), yesterday: brief([all[2]]), week: brief(all.slice(7, 14)), month: brief(all.slice(30, 60)) },
+      days: all.map(dayBrief).reverse(),
       errors: errorList(), alerts: alerts.log.slice(0, 20),
       mail: { ...mailInfo(), digestDay: alerts.digestDay }, discord: { configured: notifyOn() },
     };
@@ -520,7 +539,7 @@ export function createMonitor({
   /** Посетители, открытые ники и языки за день (для расчёта «запросов к Hypixel на посетителя») */
   function dayStats(k) { rotate(); const d = loadDay(k); return { visitors: d.visitors, nicks: nickCount(d), langs: { ru: d.langs?.ru || 0, en: d.langs?.en || 0 } }; }
 
-  return { view, jank, nick, dayStats, clientError, serverError, track5xx, errorHandler, check, summary, resolve, digestText, flush, start, stop, alert };
+  return { view, jank, nick, dayStats, dayStatsOf, clientError, serverError, track5xx, errorHandler, check, summary, resolve, digestText, flush, start, stop, alert };
 }
 
 /**
