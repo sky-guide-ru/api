@@ -7,7 +7,7 @@ import { NEWS, KIND_RU } from '@sky-guide/core/news/entries.js';
 import { NEWS_LINK, plainNews } from '@sky-guide/core/news/links.js';
 
 const WEBHOOK = /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
-const COLOR = { new: 0x4caf50, better: 0x3b82f6, fix: 0xf59e0b };
+const COLOR = { new: 0x62d14b, better: 0xffd25a, fix: 0xff9f5a }; // как метки новостей на сайте
 const PATCH_COLOR = 0xfacc15;
 const KEEP = 200; // сколько отправленных id хранить (новостей меньше, патчноуты старше 8 последних не вернутся)
 
