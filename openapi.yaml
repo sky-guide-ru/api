@@ -1436,6 +1436,35 @@ components:
               title: { type: string }
               total: { type: [number, 'null'], description: Сколько стоит этим способом }
               steps: { type: array, items: { type: object, additionalProperties: true } }
+        set:
+          type: object
+          description: Только у куска брони — весь сет (все куски, цены, бонус, требования надеть, крафт каждого куска)
+          additionalProperties: true
+          properties:
+            name: { type: string, examples: [Superior Dragon Armor] }
+            bonus:
+              type: [object, 'null']
+              properties:
+                kind: { type: string, examples: [Full Set Bonus, Tiered Bonus] }
+                name: { type: string }
+                text: { type: string, description: Описание по-русски (если перевода нет — как в игре) }
+                textEn: { type: string }
+            pieces:
+              type: array
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+                  slot: { type: string, enum: [helmet, chestplate, leggings, boots] }
+                  price: { type: [number, 'null'], description: Самый дешёвый способ сейчас }
+                  how: { type: [object, 'null'], description: 'Самый дешёвый способ: kind, title' }
+                  wear: { type: array, items: { type: object, properties: { text: { type: string }, ok: { type: boolean } } } }
+                  craft: { type: [object, 'null'], description: 'Крафт или Forge: inputs (id, name, count, total), total, req' }
+            wear: { type: array, description: Требования надеть сет (без повторов), items: { type: object } }
+            total: { type: [number, 'null'], description: Сумма всех кусков }
+            upgrades: { type: array, description: Во что сет улучшается, items: { type: object } }
 
     SearchHit:
       type: object
