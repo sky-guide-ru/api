@@ -34,7 +34,9 @@ export function diskInfo(dir) {
   } catch { return null; }
 }
 
-export function createStatus({ dataDir, keyedCallsRecent = () => 0, keyedPause = () => null, keyUsage = () => null, state, prices, buildId = () => 'dev', clock = () => Date.now(), historySize = () => null, marketCharts = () => null, memoryParts = () => [], apis = () => null, apiKey = '', keySince = () => null } = {}) {
+export function createStatus({ dataDir, keyedCallsRecent = () => 0, keyedPause = () => null, keyUsage = () => null, state, prices, buildId = () => 'dev', clock = () => Date.now(), historySize = () => null, marketCharts = () => null, memoryParts = () => [], apis = () => null, apiKey = '', keySince = () => null, keyInfo = () => null } = {}) {
+  // apiKey — строка или функция: ключ меняют со страницы «Ключ Hypixel» без перезапуска
+  const hasKey = () => !!(typeof apiKey === 'function' ? apiKey() : apiKey);
   const started = clock();
   const lag = monitorEventLoopDelay({ resolution: 20 });
   lag.enable();
@@ -85,7 +87,7 @@ export function createStatus({ dataDir, keyedCallsRecent = () => 0, keyedPause =
     try { snap = apis(); } catch { snap = null; }
     if (!snap) return null;
     const h = snap.hypixel || {};
-    const key = !apiKey ? 'none' : h.keyErrorAt && h.keyErrorAt > (h.keyOkAt || 0) ? 'invalid' : h.keyOkAt ? 'ok' : 'unknown';
+    const key = !hasKey() ? 'none' : h.keyErrorAt && h.keyErrorAt > (h.keyOkAt || 0) ? 'invalid' : h.keyOkAt ? 'ok' : 'unknown';
     const limit = h.limit || null;
     return {
       key: {
@@ -94,6 +96,8 @@ export function createStatus({ dataDir, keyedCallsRecent = () => 0, keyedPause =
         type: !limit ? null : limit <= HYPIXEL_LIMIT ? 'dev' : 'production',
         since: key === 'ok' ? (() => { try { return keySince(); } catch { return null; } })() : null,
         error: key === 'invalid' ? h.keyError : null,
+        // Откуда ключ, когда введён и когда истечёт (ключ разработчика живёт 3 суток) — src/hypixel-key.js
+        ...(() => { try { const i = keyInfo(); return i ? { source: i.source, masked: i.masked, setAt: i.since, expiresAt: i.expiresAt, expiring: i.expiring } : {}; } catch { return {}; } })(),
       },
       rate: limit ? { limit, remaining: h.remaining, resetSec: h.resetSec, at: h.at } : null,
       sources: snap.sources || [],
@@ -105,7 +109,7 @@ export function createStatus({ dataDir, keyedCallsRecent = () => 0, keyedPause =
     // Для баннера у всех посетителей: профили не обновляются из-за лимита Hypixel или нерабочего ключа
     const p = keyedPause();
     let keyBroken = false;
-    try { const h = apis()?.hypixel; keyBroken = !!(apiKey && h?.keyErrorAt && h.keyErrorAt > (h.keyOkAt || 0)); } catch { /* нет данных */ }
+    try { const h = apis()?.hypixel; keyBroken = !!(hasKey() && h?.keyErrorAt && h.keyErrorAt > (h.keyOkAt || 0)); } catch { /* нет данных */ }
     return { ok: true, load: l.level, why: l.why, at: clock(), hypixel: { limitedUntil: p?.until || null, daily: !!p?.daily, keyBroken } };
   }
 
