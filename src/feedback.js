@@ -126,8 +126,10 @@ export function createFeedback({ dataDir, env = process.env, send = sendMail, cl
     const m = mailFor(f, { siteUrl: env.SITE_URL || '' });
     const attachments = shotData ? [{ name: tx`скриншот-${f.id}.${f.shot}`, type: f.shotType, data: shotData }] : [];
     try {
-      await send(cfg, { ...m, attachments });
+      const r = await send(cfg, { ...m, attachments });
       f.mailed = clock(); delete f.mailError;
+      // Каким способом ушло: «direct» без PTR мог попасть в «Спам» — владелец видит это в разделе «Отзывы»
+      if (r?.via) f.mailedVia = r.via; else delete f.mailedVia;
       lastMail = { at: clock(), ok: true, error: null };
     } catch (e) {
       f.mailError = String(e.message || e).slice(0, 200);

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import crypto from 'node:crypto';
-import { smtpConfig, sendMail, buildMessage } from '../src/lib/smtp.js';
+import { smtpConfig, sendMail, buildMessage, ptrReady } from '../src/lib/smtp.js';
 import { ensureDkimKey, dkimSign, relaxBody } from '../src/lib/dkim.js';
 import { checkMailDns, probePort25 } from '../src/lib/mail-dns.js';
 
@@ -93,7 +93,7 @@ test('прямая отправка: приветствие именем поч�
   const dir = tmp();
   const { srv, got, port } = await fakeMx();
   const cfg = smtpConfig({ MAIL_DOMAIN: 'sky-guide.ru', MAIL_TO: 'me@gmail.com', DATA_DIR: dir });
-  const r = await sendMail(cfg, { subject: '[SkyBlock отзыв] Проверка', text: 'текст\n.точка' }, { connectOpts: { hosts: ['127.0.0.1'], port } });
+  const r = await sendMail(cfg, { subject: '[SkyBlock отзыв] Проверка', text: 'текст\n.точка' }, { checkPtr: false, connectOpts: { hosts: ['127.0.0.1'], port } });
   srv.close();
   assert.deepEqual(r, { via: 'direct' });
   assert.deepEqual(got.lines.slice(0, 3), ['EHLO mail.sky-guide.ru', 'MAIL FROM:<noreply@sky-guide.ru>', 'RCPT TO:<me@gmail.com>']);
@@ -109,7 +109,7 @@ test('прямая отправка не прошла — письмо уход�
   const calls = [];
   const fetchImpl = async (url, o) => { calls.push(url); return { ok: true, status: 200, json: async () => ({}) }; };
   const cfg = smtpConfig({ MAIL_DOMAIN: 'sky-guide.ru', MAIL_TO: 'me@gmail.com', DATA_DIR: dir, RESEND_API_KEY: 'k' });
-  const r = await sendMail(cfg, { subject: 's', text: 't' }, { fetchImpl, connectOpts: { hosts: ['127.0.0.1', '127.0.0.2'], port } });
+  const r = await sendMail(cfg, { subject: 's', text: 't' }, { fetchImpl, checkPtr: false, connectOpts: { hosts: ['127.0.0.1', '127.0.0.2'], port } });
   srv.close();
   assert.equal(r.via, 'resend');
   assert.match(r.failed[0], /550 5\.7\.1 rejected: no PTR/);
@@ -117,7 +117,7 @@ test('прямая отправка не прошла — письмо уход�
   // Без запасного способа ошибка уходит наверх
   const closed = await new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
   await assert.rejects(sendMail(smtpConfig({ MAIL_DOMAIN: 'sky-guide.ru', MAIL_TO: 'me@gmail.com', DATA_DIR: dir }), { subject: 's', text: 't' },
-    { timeoutMs: 2000, connectOpts: { hosts: ['127.0.0.1'], port: closed } }), /Напрямую не ушло.*порт 25/);
+    { timeoutMs: 2000, checkPtr: false, connectOpts: { hosts: ['127.0.0.1'], port: closed } }), /Напрямую не ушло.*порт 25/);
 });
 
 test('проверка DNS: показывает нужные записи и что уже настроено', async () => {
@@ -160,4 +160,33 @@ test('проверка порта 25 не зависает, если серве�
   srv.close();
   assert.equal(r.ok, false);
   assert.match(r.note, /без приветствия/);
+});
+
+test('нет PTR у IP сервера — письмо не идёт напрямую (Gmail положил бы в «Спам»), а уходит через Resend', async () => {
+  const dir = tmp();
+  const { srv, got, port } = await fakeMx();
+  const calls = [];
+  const fetchImpl = async url => { calls.push(url); return { ok: true, status: 200, json: async () => ({}) }; };
+  const cfg = smtpConfig({ MAIL_DOMAIN: 'sky-guide.ru', MAIL_TO: 'me@gmail.com', DATA_DIR: dir, RESEND_API_KEY: 'k' });
+  const r = await sendMail(cfg, { subject: 's', text: 't' }, { fetchImpl, checkPtr: async () => ({ ok: false, ip: '203.0.113.10' }), connectOpts: { hosts: ['127.0.0.1'], port } });
+  srv.close();
+  assert.equal(r.via, 'resend');
+  assert.match(r.failed[0], /нет PTR mail\.sky-guide\.ru/);
+  assert.equal(got.lines.length, 0, 'к почте получателя не подключались');
+  assert.equal(calls.length, 1);
+  // Запасного способа нет — всё равно шлём напрямую: «Спам» лучше, чем ничего
+  const two = await fakeMx();
+  const solo = smtpConfig({ MAIL_DOMAIN: 'sky-guide.ru', MAIL_TO: 'me@gmail.com', DATA_DIR: dir });
+  const r2 = await sendMail(solo, { subject: 's', text: 't' }, { checkPtr: async () => ({ ok: false }), connectOpts: { hosts: ['127.0.0.1'], port: two.port } });
+  two.srv.close();
+  assert.equal(r2.via, 'direct');
+});
+
+test('ptrReady: сверяет обратную запись IP с именем из приветствия', async () => {
+  const cfg = { domain: 'ptr-test.example', helo: 'mail.ptr-test.example', ip: '' };
+  const dns = { resolve4: async () => ['203.0.113.7'], reverse: async ip => (ip === '203.0.113.7' ? ['Mail.PTR-test.example.'] : []) };
+  assert.deepEqual(await ptrReady(cfg, { dns, now: 1 }), { ip: '203.0.113.7', ok: true });
+  const none = { domain: 'ptr-none.example', helo: 'mail.ptr-none.example', ip: '198.51.100.1' };
+  const nf = { resolve4: async () => [], reverse: async () => { throw Object.assign(new Error('nf'), { code: 'ENOTFOUND' }); } };
+  assert.equal((await ptrReady(none, { dns: nf, now: 1 })).ok, false);
 });

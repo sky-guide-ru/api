@@ -39,6 +39,7 @@ export function smtpConfig(env = process.env) {
     // Имя сервера в приветствии: на него указывает A-запись, а на IP — PTR (обратная запись у хостера)
     helo: String(env.MAIL_HELO || '').trim() || `mail.${domain}`,
     selector: String(env.DKIM_SELECTOR || '').trim() || 'sky',
+    ip: String(env.MAIL_IP || '').trim(),
     keyDir: path.join(dataDir, 'mail'),
     fallback: rest,
   };
@@ -202,7 +203,13 @@ async function mxHosts(domain, resolveMx = dns.resolveMx) {
  * Прямая отправка: сервер сам подключается к почте получателя на порт 25 (только IPv4 — у IPv6 сервера
  * нет обратной записи, без неё Gmail письмо не примет), шифрует STARTTLS и отдаёт письмо с подписью DKIM.
  */
-async function directSend(cfg, msg, { timeoutMs = 20_000, resolveMx, connectOpts = {} } = {}) {
+async function directSend(cfg, msg, { timeoutMs = 20_000, resolveMx, connectOpts = {}, checkPtr = ptrReady } = {}) {
+  // Без PTR Gmail письмо принимает («250»), но кладёт в «Спам» — сайт думал бы, что письмо дошло.
+  // Пока PTR нет, шлём запасным способом (Resend); без запасного — всё равно напрямую: спам лучше, чем ничего
+  if (checkPtr && cfg.fallback) {
+    const p = await checkPtr(cfg);
+    if (!p.ok) throw new Error(tx`Напрямую не шлём: у IP ${p.ip || 'сервера'} нет PTR ${cfg.helo} — Gmail положил бы письмо в «Спам»`);
+  }
   const key = ensureDkimKey(cfg.keyDir);
   const rcptDomain = cleanHeader(cfg.to).split('@').pop().toLowerCase();
   const raw = dkimSign(buildMessage({ from: cfg.from, to: cfg.to, idDomain: cfg.domain, ...msg }),
@@ -220,6 +227,20 @@ async function directSend(cfg, msg, { timeoutMs = 20_000, resolveMx, connectOpts
     }
   }
   throw new Error(tx`Напрямую не ушло: ${String(last?.message || last).slice(0, 300)}`);
+}
+
+const ptrCache = new Map();
+/** Есть ли у IP сервера обратная запись (PTR) на имя из приветствия. Ответ помним час */
+export async function ptrReady(cfg, { dns: d = dns, now = Date.now() } = {}) {
+  const hit = ptrCache.get(cfg.domain);
+  if (hit && now - hit.at < 3_600_000) return hit.r;
+  let ip = cfg.ip || '';
+  if (!ip) { try { ip = (await d.resolve4(cfg.domain))[0] || ''; } catch { /* нет A-записи */ } }
+  let names = [];
+  if (ip) { try { names = await d.reverse(ip); } catch { /* нет PTR */ } }
+  const r = { ip, ok: names.map(n => n.toLowerCase().replace(/\.$/, '')).includes(String(cfg.helo).toLowerCase()) };
+  ptrCache.set(cfg.domain, { at: now, r });
+  return r;
 }
 
 async function deliver(host, cfg, raw, { timeoutMs, port = 25, family = 4, tlsOpts = {} }) {
