@@ -121,8 +121,8 @@
 - `GET /api/market/ah-help`
 - `GET /api/market/candles/:id`
 - `GET /api/market/charts`
-- `GET /api/market/crops`
-- `GET /api/market/flips/bazaar`
+- `GET /api/market/crops` — с профилем: Fortune по каждой культуре (ff, general, next); `?fortune=` — свой общий Fortune
+- `GET /api/market/flips/bazaar` — `?orders=14` помечает набор под ордера и капитал (`set`)
 - `GET /api/market/flips/craft`
 - `GET /api/market/flips/forge`
 - `GET /api/market/flips/npc`

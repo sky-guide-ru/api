@@ -27,7 +27,15 @@ export function mountPriceRoutes(app, { getMember = () => null, getView = null, 
   };
   const r = express.Router();
   r.get('/status', (req, res) => res.json({ bazaarAt: prices.bazaarAt, binAt: prices.binAt, soldAt: prices.soldAt, bazaar: prices.bazaar.size, bin: prices.bin.size }));
-  r.get('/flips/bazaar', (req, res) => res.json(money.bazaarFlips({ maxPrice: num(req.query.max, Infinity), budget: num(req.query.budget, 50_000_000), includeRisky: req.query.risky === '1', limit: Math.min(num(req.query.limit, 40), 200) })));
+  // ?orders=14 — ещё и набор под свои ордера: у строк набора поле set (1, 2, …), без него ответ как раньше
+  r.get('/flips/bazaar', (req, res) => {
+    const budget = num(req.query.budget, 50_000_000);
+    const rows = money.bazaarFlips({ maxPrice: num(req.query.max, Infinity), budget, includeRisky: req.query.risky === '1', limit: Math.min(num(req.query.limit, 40), 200) });
+    const orders = Math.min(Math.max(Math.round(num(req.query.orders, 0)), 0), 112);
+    if (!orders) return res.json(rows);
+    const pos = new Map(money.flipSet(rows, { capital: budget, orders }).ids.map((id, i) => [id, i + 1]));
+    res.json(rows.map(f => (pos.has(f.id) ? { ...f, set: pos.get(f.id) } : f)));
+  });
   r.get('/flips/npc', (req, res) => res.json(money.npcFlips({ mode: req.query.mode === 'instant' ? 'instant' : 'order' })));
   r.get('/flips/craft', async (req, res) => {
     const list = money.craftFlips({ limit: Math.min(num(req.query.limit, 40), 200), depth: num(req.query.depth, 1), buyMode: req.query.buy === 'order' ? 'order' : 'instant', sellMode: req.query.sell === 'instant' ? 'instant' : 'offer', includeForge: req.query.forge !== '0' });
@@ -44,7 +52,8 @@ export function mountPriceRoutes(app, { getMember = () => null, getView = null, 
   r.get('/flips/snipes', (req, res) => res.json(money.binSnipes({ maxPrice: num(req.query.max, Infinity), limit: Math.min(num(req.query.limit, 30), 200) })));
   // Без ?fortune — та же Farming Fortune, что в «Методах» (ползунок владельца или оценка по снаряжению профиля)
   r.get('/crops', async (req, res) => {
-    const m = req.query.fortune ? null : await getMember(req);
+    // профиль нужен всегда: Fortune по культурам; ?fortune= — свой общий Fortune вместо расчёта по снаряжению
+    const m = await getMember(req);
     res.json(money.cropProfits(req.query.fortune ? Number(req.query.fortune) : undefined, req.query.bps ? Number(req.query.bps) : undefined, m));
   });
   r.get('/movers', (req, res) => res.json(money.topMovers({ period: req.query.period === 'd7' ? 'd7' : 'd1' })));
