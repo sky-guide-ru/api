@@ -39,3 +39,21 @@ test('Ironman получает план добычи, обычный профи�
   assert.equal(normal.farm, undefined);
   assert.equal(normal.rows[0].stepId, 'mp-cheap');
 });
+
+test('план покупок не ждёт загрузки профиля: pending, список гостя возвращается как был', async () => {
+  const app = express();
+  let asked = null;
+  mountCartRoutes(app, { getView: async (req, o) => { asked = o; const e = new Error('Профиль ещё загружается'); e.code = 'NOT_LOADED'; throw e; }, price: () => 0, name: id => id });
+  const srv = app.listen(0);
+  try {
+    const base = `http://127.0.0.1:${srv.address().port}/api/roadmap/cart`;
+    const local = { skip: {}, custom: { ZOMBIE_TALISMAN: { qty: 2, at: 1 } } };
+    const g = await fetch(`${base}?local=${encodeURIComponent(JSON.stringify(local))}`).then(r => r.json());
+    assert.equal(asked?.peek, true);
+    assert.equal(g.pending, true);
+    assert.deepEqual(g.rows, []);
+    assert.equal(g.cart.custom.ZOMBIE_TALISMAN.qty, 2, 'список гостя не стёрт');
+    const s = await fetch(base).then(r => r.json());
+    assert.equal(s.pending, true);
+  } finally { srv.close(); }
+});

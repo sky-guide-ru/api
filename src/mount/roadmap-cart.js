@@ -16,12 +16,17 @@ const readBody = req => new Promise((ok, fail) => {
  * GET /api/roadmap/cart?local=<JSON> — список гостя из его браузера: сервер только считает и ничего не сохраняет.
  * Профиль без рынка (Ironman, Stranded, Bingo): вместо плана покупок — «План добычи» (roadmap/farm.js),
  *   ответ { farm: true, rows, skipped, done, total, ready, coins, lack, cart, mode }; правки — те же операции.
+ * Чтение (GET) не ждёт загрузки профиля из Hypixel: если профиля ещё нет в памяти (сайт только что перезапущен,
+ *   профиль давно не открывали), сразу { pending: true, … } — его грузит /api/state, а сайт спросит план ещё раз.
+ *   Раньше такой запрос ждал вместе со страницей 3–6 с.
  */
 export function mountCartRoutes(app, { getView, isGuest = () => false, price, name, items = () => null, constants = () => null }) {
-  const ctx = async req => {
-    const v = await getView(req).catch(() => null);
+  const ctx = async (req, opts) => {
+    let pending = false;
+    const v = await getView(req, opts).catch(e => { pending = e?.code === 'NOT_LOADED'; return null; });
     const m = v?.member;
     return {
+      pending,
       key: m?.uuid && m?.profileId ? `${m.uuid}:${m.profileId}` : null,
       can: !!v?.self && !isGuest(req),
       plan: v?.analysis?.plan || [],
@@ -46,12 +51,14 @@ export function mountCartRoutes(app, { getView, isGuest = () => false, price, na
     return { ...out, mode };
   };
   app.get('/api/roadmap/cart', async (req, res) => {
-    const c = await ctx(req);
+    const c = await ctx(req, { peek: true });
+    let local = null;
     if (req.query.local != null) {
-      let local = {};
-      try { local = JSON.parse(String(req.query.local).slice(0, 8000)); } catch { /* битый — пустой список */ }
-      return res.json(view(c, normCart(local), 'local'));
+      try { local = JSON.parse(String(req.query.local).slice(0, 8000)); } catch { local = {}; /* битый — пустой список */ }
     }
+    // Список гостя возвращаем как был: сайт сохраняет cart из ответа, пустой стёр бы его
+    if (c.pending) return res.json({ pending: true, rows: [], skipped: [], bought: [], total: 0, liquid: 0, cart: local != null ? normCart(local) : {}, mode: local != null ? 'local' : 'none' });
+    if (local != null) return res.json(view(c, normCart(local), 'local'));
     const server = c.can && c.key;
     res.json(view(c, server ? getCart(c.key) : {}, server ? 'server' : 'none'));
   });
