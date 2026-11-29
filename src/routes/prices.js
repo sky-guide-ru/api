@@ -67,6 +67,16 @@ export function mountPriceRoutes(app, { getMember = () => null, getView = null, 
     const methods = money.moneyMethods(m, extra);
     res.json({ plan: money.moneyPlan(m, extra, methods), methods, refs: methodRefs(methods), settings: money.moneyState.settings });
   });
+  // «Подобрать вещи» в окне способа: слоты с вариантами, доход и цена набора ?pick=drill:1,pet:2
+  r.get('/loadout/:id', async (req, res) => {
+    const out = {};
+    const m = getView ? await loadMember({ sbView: () => getView(req) }, out) : await getMember(req);
+    if (!m) return sendNoMember(res, out);
+    const extra = { networth: Number(out.view ? out.view.analysis?.gear?.networth?.total : await getNetworth(req)) || 0 };
+    const L = money.methodLoadout(m, extra, String(req.params.id).slice(0, 40), String(req.query.pick || '').slice(0, 400));
+    if (!L) return res.status(404).json({ error: 'Для этого способа подбирать вещи пока нечего' });
+    res.json(L);
+  });
   r.get('/settings', (req, res) => res.json(money.moneyState.settings));
   // Общие настройки расчёта (налог, мэр, слоты Forge) меняет только владелец; друзьям Farming Fortune хранит их браузер
   // Гость (без входа) — тоже не владелец: раньше req.sbUser у гостя пустой и проверка его пропускала

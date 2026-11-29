@@ -10,7 +10,7 @@
 import express from 'express';
 import { createRateLimiter } from '../lib/guard.js';
 
-export const V1_VERSION = '1.7.0';
+export const V1_VERSION = '1.8.0';
 const FLIPS = ['bazaar', 'craft', 'forge', 'npc', 'snipes'];
 // Разделы игрока — те же расчёты, что страницы сайта
 export const SECTIONS = ['gear', 'progress', 'pets', 'map', 'collections', 'minions', 'museum', 'sacks', 'essence', 'my-items', 'bank', 'bits', 'maxwell', 'guides'];
@@ -38,7 +38,7 @@ const PLAYER_ERRORS = {
  *   openPerMin — лимит без ключа с одного адреса;
  *   items: { card(id, { lvl }), obtain(id), search(q, limit) }; market: { bazaar(q), auctions(q), candles(id, o), flips(kind, q) };
  *   lexicon(), news(), status(), version();
- *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), money(v);
+ *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
  *   accessories(v, q), missing(v, q), networth(v, q), upgrades(v, id) — null, если у профиля нет этих данных;
  *   auctions(v) — свои лоты Auction House и ставки (async);
  *   calendar(year), election(), miningEvents() → { at, islands, fiesta } (async), leaderboard(q), guides: { list(), get(id) }, quotes(ids), trend(id), movers(period), crops(q), image(id) → png;
@@ -238,6 +238,8 @@ export function createV1(d) {
     if (out == null) return noData(res);
     cache(res, 0); res.json(out);
   }));
+  // «Подобрать вещи» для способа заработка: ?pick=drill:1,pet:2 (номер варианта в слоте, 0 — своя вещь)
+  part('money/:method/loadout', (v, req) => (/^[a-z0-9-]{1,40}$/.test(req.params.method) ? d.loadout(v, req.params.method, String(req.query.pick || '').slice(0, 400)) : null));
   part('accessories', (v, req) => d.accessories(v, { limit: int(req.query.limit, 20, 1, 200) }));
   part('accessories/missing', (v, req, res) => {
     const sort = req.query.sort ? String(req.query.sort) : 'perMp';

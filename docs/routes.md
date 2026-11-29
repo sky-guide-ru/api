@@ -44,11 +44,9 @@
 - `GET /api/refs/data`
 - `GET /api/refs/lexicon`
 - `GET /api/rift/marks`
-- `GET /api/roadmap/cart`
-- `GET /api/roadmap/hidden`
 - `GET /api/sacks`
-- `GET /api/sell`
 - `GET /api/search`
+- `GET /api/sell`
 - `GET /api/skin/:hash`
 - `GET /api/state`
 - `GET /api/status`
@@ -61,8 +59,6 @@
 - `POST /api/packs/reload`
 - `POST /api/refresh`
 - `POST /api/rift/marks`
-- `POST /api/roadmap/cart`
-- `POST /api/roadmap/hidden`
 - `POST /api/t`
 
 ## /api/admin
@@ -124,14 +120,15 @@
 - `GET /api/market/ah-help`
 - `GET /api/market/candles/:id`
 - `GET /api/market/charts`
-- `GET /api/market/crops` — с профилем: Fortune по каждой культуре (ff, general, next); `?fortune=` — свой общий Fortune
-- `GET /api/market/flips/bazaar` — `?orders=14` помечает набор под ордера и капитал (`set`)
+- `GET /api/market/crops`
+- `GET /api/market/flips/bazaar`
 - `GET /api/market/flips/craft`
 - `GET /api/market/flips/forge`
 - `GET /api/market/flips/npc`
 - `GET /api/market/flips/snipes`
 - `GET /api/market/help`
 - `GET /api/market/item/:id`
+- `GET /api/market/loadout/:id`
 - `GET /api/market/money`
 - `GET /api/market/movers`
 - `GET /api/market/sessions`
@@ -140,6 +137,13 @@
 - `GET /api/market/trend/:id`
 - `POST /api/market/sessions`
 - `POST /api/market/settings`
+
+## /api/roadmap
+
+- `GET /api/roadmap/cart`
+- `GET /api/roadmap/hidden`
+- `POST /api/roadmap/cart`
+- `POST /api/roadmap/hidden`
 
 ## /api/survey
 
@@ -184,9 +188,10 @@
 - `GET /v1/players/:name/profiles/:profile/map`
 - `GET /v1/players/:name/profiles/:profile/maxwell`
 - `GET /v1/players/:name/profiles/:profile/minions`
-- `GET /v1/players/:name/profiles/:profile/my-items`
 - `GET /v1/players/:name/profiles/:profile/money`
+- `GET /v1/players/:name/profiles/:profile/money/:method/loadout`
 - `GET /v1/players/:name/profiles/:profile/museum`
+- `GET /v1/players/:name/profiles/:profile/my-items`
 - `GET /v1/players/:name/profiles/:profile/networth`
 - `GET /v1/players/:name/profiles/:profile/pets`
 - `GET /v1/players/:name/profiles/:profile/plan`
@@ -216,14 +221,6 @@
 - `POST /login`
 - `POST /logout`
 
-## Discord
-
-- `GET /discord`
-- `GET /discord/callback`
-- `GET /discord/logo.png`
-- `GET /discord/start`
-- `GET /en/discord`
-
 ## Страницы и файлы
 
 - `GET /`
@@ -234,8 +231,13 @@
 - `GET /^\/yandex_([0-9a-f]{8,32})\.html$/`
 - `GET /api-terms`
 - `GET /consent`
+- `GET /discord`
+- `GET /discord/callback`
+- `GET /discord/logo.png`
+- `GET /discord/start`
 - `GET /en/api-terms`
 - `GET /en/consent`
+- `GET /en/discord`
 - `GET /en/legal`
 - `GET /en/privacy`
 - `GET /en/terms`
@@ -245,8 +247,8 @@
 - `GET /legal`
 - `GET /llms-full.txt`
 - `GET /llms.txt`
-- `GET /og.png`
 - `GET /og-en.png`
+- `GET /og.png`
 - `GET /privacy`
 - `GET /robots.txt`
 - `GET /sitemap.xml`

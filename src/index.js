@@ -292,6 +292,7 @@ app.use('/v1', createV1({
     return { player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
       plan: moneyMod.moneyPlan(v.member, extra, methods), methods };
   },
+  loadout: (v, method, pick) => moneyMod.methodLoadout(v.member, { networth: Number(v.analysis?.gear?.networth?.total) || 0 }, method, pick),
   accessories: (v, q) => accessoriesView(v, q),
   missing: (v, q) => missingAccessories(v, q, { whereToGet: id => getItemRu(id)?.whereToGet || [], priceOf }),
   networth: (v, q) => networthView(v, q),

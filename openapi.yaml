@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Sky Guide API
-  version: 1.7.0
+  version: 1.8.0
   summary: Предметы, рынок и расчёты по Hypixel SkyBlock на русском и английском
   description: |
     Открытый API сайта [sky-guide.ru](https://sky-guide.ru). Все ответы — расчёты и переводы Sky Guide,
@@ -634,6 +634,43 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Money' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NoKey' }
+        '403': { $ref: '#/components/responses/BadKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/players/{name}/profiles/{profile}/money/{method}/loadout:
+    get:
+      tags: [Игроки]
+      operationId: getPlayerMoneyLoadout
+      summary: Подобрать вещи для способа заработка
+      description: >-
+        Калькулятор «а что если» для одного способа (гемы, фарм, слееры…): слоты набора (бур, двигатель, камни, Reforge,
+        Equipment, питомец, узлы HotM) с нынешней вещью и заменами, доход с выбранным набором, разница и цена покупок.
+        Номер варианта в слоте — с 1, 0 — своя вещь. 404 NO_DATA — для способа подбирать нечего.
+      security: [{ ApiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Nick'
+        - $ref: '#/components/parameters/Profile'
+        - name: method
+          in: path
+          required: true
+          description: id способа из ответа …/money (например gemstones, farming)
+          schema: { type: string, pattern: '^[a-z0-9-]{1,40}$' }
+        - name: pick
+          in: query
+          required: false
+          description: Выбранные варианты через запятую, слот:номер — например engine:2,pet:1
+          schema: { type: string, maxLength: 400 }
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Набор и доход
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MoneyLoadout' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/NoKey' }
         '403': { $ref: '#/components/responses/BadKey' }
@@ -1661,6 +1698,48 @@ components:
             properties:
               id: { type: string }
               title: { type: string }
+
+    MoneyLoadout:
+      type: object
+      required: [id, title, now, income, cost, slots]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        now: { type: number, description: Доход в час со своими вещами }
+        income: { type: number, description: Доход в час с выбранным набором }
+        cost: { type: number, description: Цена покупок набора }
+        unpriced: { type: boolean, description: У части покупок нет цены }
+        paybackHours: { type: [number, 'null'] }
+        best: { type: object, additionalProperties: { type: integer }, description: Самый доходный набор, слот → номер варианта }
+        bestIncome: { type: number }
+        bestCost: { type: number }
+        stats:
+          type: array
+          items: { type: object, properties: { key: { type: string }, label: { type: string }, now: { type: number }, value: { type: number } } }
+        tick: { type: object, additionalProperties: true, description: 'Гемы: тиков на блок, на Mining Speed Boost и сколько Mining Speed до следующего тика' }
+        slots:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              id: { type: string }
+              group: { type: string }
+              label: { type: string }
+              cur: { type: string, description: Своя вещь }
+              pick: { type: integer }
+              ownGainPerHour: { type: number }
+              options:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                  properties:
+                    title: { type: string }
+                    item: { type: [string, 'null'] }
+                    why: { type: string }
+                    cost: { type: [number, 'null'] }
+                    gainPerHour: { type: number }
 
     Accessories:
       type: object
