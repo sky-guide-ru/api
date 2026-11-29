@@ -4,7 +4,7 @@
 
 export const langOf = locale => (/^(ru|uk|be)/i.test(String(locale || '')) ? 'ru' : 'en');
 
-const COLOR = 0x7c5cff; // фирменный фиолетовый Sky Guide
+const COLOR = 0xffd25a; // золотой акцент Sky Guide (как свет вокруг логотипа)
 const MAX_FIELD = 1024;
 
 export const T = {

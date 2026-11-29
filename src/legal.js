@@ -74,7 +74,7 @@ function page(env, active, title, body, { owner = false, lang = 'ru' } = {}) {
     : [['/legal', 'Правовая информация'], ['/privacy', 'Политика конфиденциальности'], ['/consent', 'Согласие на обработку данных'], ['/terms', 'Пользовательское соглашение'], ['/api-terms', 'API и правила']];
   const other = en ? `<a href="${active}" hreflang="ru" lang="ru">Русская версия</a>` : `<a href="/en${active}" hreflang="en" lang="en">English</a>`;
   return `<!doctype html><html lang="${en ? 'en' : 'ru'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} · Sky Guide</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>${esc(title)} · Sky Guide</title><link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
 ${legalLinks(env, active, en)}<style>${CSS}</style></head>
 <body><main>
 <nav class="top"><a href="${pre}/">${en ? '← Back to the site' : '← На сайт'}</a>${links.map(([h, t]) => `<a href="${pre}${h}"${h === active ? ' class="on"' : ''}>${t}</a>`).join('')}${other}</nav>

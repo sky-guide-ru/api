@@ -23,6 +23,7 @@
 - `GET /api/guides`
 - `GET /api/guides/:id`
 - `GET /api/head/:who`
+- `GET /api/hero-bg`
 - `GET /api/history`
 - `GET /api/icon/:id`
 - `GET /api/img/:id`
@@ -55,6 +56,7 @@
 - `GET /api/version`
 - `POST /api/collectibles/marks`
 - `POST /api/feedback`
+- `POST /api/hero-bg`
 - `POST /api/icons`
 - `POST /api/packs/reload`
 - `POST /api/refresh`

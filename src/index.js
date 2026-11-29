@@ -65,6 +65,7 @@ import { setRiftOwner } from '@sky-guide/core/rift/marks.js';
 import { mountRiftRoutes } from './mount/rift-marks.js';
 import { mountCollectRoutes } from './mount/collectibles-marks.js';
 import { mountHiddenRoutes } from './mount/roadmap-hidden.js';
+import { mountHeroBgRoutes } from './mount/hero-bg.js';
 import { mountCartRoutes } from './mount/roadmap-cart.js';
 import { summarizeForCompare } from '@sky-guide/core/compare.js';
 import { mountMuseumRoutes, museumView } from './mount/museum.js';
@@ -822,6 +823,7 @@ mountRiftRoutes(app, { getUuid: async req => (await req.sbView()).member?.uuid |
 mountCollectRoutes(app, { getUuid: async req => (await req.sbView()).member?.uuid || null, canWrite: async req => !!(await req.sbView()).self });
 // Скрытые шаги плана: у вошедшего владельца профиля хранятся на сервере (видны на всех его устройствах)
 mountHiddenRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
+mountHeroBgRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
 // План покупок с правками игрока: убрать шаг, добавить свою вещь (у гостя список в браузере, сервер только считает)
 mountCartRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest, price: buyPriceOf, name: id => itemName(id)?.replace(/§./g, '') || id,
   items: () => neu.items, constants: () => neu.constants });
