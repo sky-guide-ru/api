@@ -390,12 +390,12 @@ export function createMonitor({
       const down = hyp.length && hyp.every(s => s.lastErrAt > s.lastOkAt && now - s.lastErrAt < 5 * MIN && now - Math.max(s.lastOkAt || uptimeStart, uptimeStart) > 15 * MIN);
       if (down) fired.push(alert('hypixel-down', 'Hypixel не отвечает больше 15 минут', `Последняя ошибка: ${hyp[0].lastError || '—'}. Цены и профили не обновляются, сайт показывает старые данные.`));
     }
-    // 3б. Ключ разработчика Hypixel живёт 3 суток — за сутки до конца напоминаем выпустить новый (раз на ключ)
+    // 3б. Ключ разработчика Hypixel живёт 2 суток — за сутки до конца напоминаем выпустить новый (раз на ключ)
     const ki = (() => { try { return hypixelKey(); } catch { return null; } })();
     if (ki?.expiring && !ki.expired && !(snap?.hypixel?.keyErrorAt > (snap?.hypixel?.keyOkAt || 0))) {
       const left = Math.max(1, Math.round((ki.expiresAt - now) / HOUR));
       const when = new Date(ki.expiresAt).toLocaleString('ru-RU', { timeZone: tz, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-      fired.push(alert(`hypixel-key-expiring:${ki.expiresAt}`, `Ключ Hypixel истекает через ${left} ч`, `Ключ разработчика живёт 3 суток и перестанет работать примерно ${when}. Выпусти новый на developer.hypixel.net (Regenerate) и введи его на странице «Ключ Hypixel» — сайт переключится сразу.`, { every: DAY }));
+      fired.push(alert(`hypixel-key-expiring:${ki.expiresAt}`, `Ключ Hypixel истекает через ${left} ч`, `Ключ разработчика живёт 2 суток и перестанет работать примерно ${when}. Выпусти новый на developer.hypixel.net (Regenerate) и введи его на странице «Ключ Hypixel» — сайт переключится сразу.`, { every: DAY }));
     }
     // 4. Всплеск ошибок: новая группа 5+ раз за 10 минут; 20+ ответов 5xx за 10 минут
     for (const g of groups.values()) {

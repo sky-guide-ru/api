@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const KEY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Ключ разработчика Hypixel живёт 3 суток; у ключа приложения срока нет. Лимит 300 за 5 минут — признак ключа разработчика
-export const DEV_TTL = 72 * 3600_000;
+// Ключ разработчика Hypixel живёт 2 суток; у ключа приложения срока нет. Лимит 300 за 5 минут — признак ключа разработчика
+export const DEV_TTL = 48 * 3600_000;
 export const WARN_BEFORE = 24 * 3600_000;
 const DEV_LIMIT = 300;
 

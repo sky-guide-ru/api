@@ -19,7 +19,7 @@ function make(o = {}) {
   const k = createHypixelKey({
     file: o.file ?? tmp(), config, env, clock: () => now,
     check: o.check || (async () => ({ ok: true, status: 200, limit: 300 })),
-    since: () => o.since ?? T0 - 50 * 3600_000, limit: () => o.limit ?? null,
+    since: () => o.since ?? T0 - 30 * 3600_000, limit: () => o.limit ?? null,
     onChange: (key, r) => changes.push([key, r.status]),
   });
   return { k, config, env, changes, set: t => { now = t; } };
@@ -35,7 +35,7 @@ test('ключ из .env: источник env, срок — от первого
   const i = t.k.info();
   assert.equal(i.source, 'env');
   assert.equal(i.type, 'dev');
-  assert.equal(i.expiresAt, T0 - 50 * 3600_000 + DEV_TTL);
+  assert.equal(i.expiresAt, T0 - 30 * 3600_000 + DEV_TTL);
   assert.equal(i.expiring, true);
   assert.equal(i.expired, false);
   assert.ok(!JSON.stringify(i).includes(OLD), 'сам ключ наружу не уходит');
