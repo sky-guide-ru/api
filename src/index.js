@@ -3,7 +3,8 @@ import 'dotenv/config'; // .env читает api, ядро его не груз�
 import { apiStats, keySince } from '@sky-guide/core/lib/api-stats.js';
 import { PARTS, statePart, partVersions, lightAnalysis, lightMember } from '@sky-guide/core/lib/state-parts.js';
 import { createStatus, HYPIXEL_LIMIT } from './status.js';
-import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, getPlayer } from '@sky-guide/core/hypixel.js';
+import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
+import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
 import { rankFor } from '@sky-guide/core/rank.js';
 import { bingoRawFor, statusFor, knownStatus, skyblockNews } from '@sky-guide/core/live.js';
 import { guildFor } from '@sky-guide/core/guild.js';
@@ -146,6 +147,18 @@ const discordLinks = createLinkStore(path.join(config.dataDir, 'discord-links.js
 const botSettings = createBotSettings({ file: path.join(config.dataDir, 'discord-settings.json'), env: process.env });
 const botGuild = createGuild({ token: process.env.DISCORD_BOT_TOKEN, guildId: () => botSettings.guildId() });
 const botGuildId = () => botSettings.guildId() || botGuild.guildIdNow();
+// Ключ Hypixel со страницы «Ключ Hypixel» — data/hypixel-key.json, действует сразу (config.apiKey читается при каждом запросе)
+const hypixelKey = createHypixelKey({
+  file: path.join(config.dataDir, 'hypixel-key.json'), config, env: process.env, check: key => checkKey(key),
+  since: () => keySince(config.dataDir, config.apiKey), limit: () => apiStats.snapshot()?.hypixel?.limit || null,
+  onChange: (key, r) => {
+    resetKeyedPause();
+    apiStats.keyReplaced(r);
+    keySince(config.dataDir, key); // «этот ключ работает с» — с момента замены
+    console.log('[ключ Hypixel] новый ключ поставлен со страницы');
+    refreshProfile().catch(() => {});
+  },
+});
 const discordLinking = mountDiscordLink(app, { env: process.env, store: discordLinks,
   live: () => { const v = botSettings.get('verify'); return { on: v.on, guildId: botGuildId() || undefined, roleId: v.role, syncNick: v.nick }; }, siteUrl: publicConfig(process.env).siteUrl, clientIp: auth.clientIp, resolveUuid, getPlayer });
 app.get(['/og.png', '/og-en.png'], (req, res) => res.set('Cache-Control', 'public, max-age=86400').type('image/png').sendFile(path.join(config.webDist, req.path.slice(1))));
@@ -175,7 +188,7 @@ const memoryParts = () => [
 const status = createStatus({
   dataDir: config.dataDir, keyedCallsRecent, keyedPause, keyUsage: () => ({ today: keyUsage.today(), recent: keyUsage.recent(7), perDay: keyUsage.recent(14).map(d => ({ day: d.day, calls: d.total, ...monitor.dayStats(d.day) })) }), state, prices, buildId: () => buildId(), historySize, memoryParts,
   marketCharts: () => charts.status(), // вызывается только из запроса, когда charts уже создан
-  apis: () => apiStats.snapshot(), apiKey: config.apiKey, keySince: () => keySince(config.dataDir, config.apiKey),
+  apis: () => apiStats.snapshot(), apiKey: () => config.apiKey, keySince: () => keySince(config.dataDir, config.apiKey), keyInfo: () => hypixelKey.info(),
 });
 app.use(status.track); // счётчик запросов для панели состояния
 // Тревоги о серьёзных сбоях — ещё и в Discord: webhook, канал бота или личные сообщения владельцу от бота
@@ -199,6 +212,7 @@ const monitor = createMonitor({
   // Кооп владельца в списке соседей есть только по uuid — сверяем и его
   excludedNick: (n, uuid) => excludedFromStats({ name: n, uuid }),
   notify: discordAlerts,
+  hypixelKey: () => hypixelKey.info(),
 });
 app.use(monitor.track5xx);
 // Скорость и нагрузка по часам: время ответа каждого адреса, кэш профилей, расход ключа Hypixel, CPU, память, диск, вес сайта
@@ -656,6 +670,10 @@ async function testDiscordAlert() {
   try { return { ok: await discordAlerts.send({ title: 'Проверка: тревоги о сбоях будут приходить сюда', text: 'Сюда придёт сообщение, только если с сайтом что-то серьёзно не так: упал, почти не отвечает, кончается память или диск, Hypixel не принимает ключ.', kind: 'test' }), mode: discordAlerts.mode() }; } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
 }
 // Страница «Discord-бот» (только владельцу): списки каналов и ролей с сервера, правка настроек, «Создать канал/роли», проверка
+mountHypixelKey(app, {
+  express, requireAdmin: auth.requireAdmin, key: hypixelKey,
+  health: () => { const h = apiStats.snapshot().hypixel; return h.keyErrorAt > (h.keyOkAt || 0) ? { state: 'invalid', error: h.keyError } : { state: h.keyOkAt ? 'ok' : 'unknown' }; },
+});
 mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
   res.json(await testDiscordAlert());
