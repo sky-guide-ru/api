@@ -70,6 +70,7 @@
 - `GET /api/admin/discord`
 - `GET /api/admin/feedback`
 - `GET /api/admin/feedback/:id/shot`
+- `GET /api/admin/hypixel-key`
 - `GET /api/admin/leaderboard/removed`
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
@@ -86,6 +87,7 @@
 - `POST /api/admin/monitor/test-mail`
 - `PUT /api/admin/discord/feature/:id`
 - `PUT /api/admin/discord/guild`
+- `PUT /api/admin/hypixel-key`
 
 ## /api/docs
 

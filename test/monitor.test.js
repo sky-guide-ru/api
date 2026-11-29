@@ -183,6 +183,22 @@ test('ключ Hypixel не принят и кончился лимит ИИ —
   assert.match(subj, /лимит ИИ/);
 });
 
+test('ключ разработчика Hypixel истекает меньше чем через сутки — одно напоминание на ключ', async () => {
+  const exp = T0 + 5 * 3600_000;
+  const t = make({ extra: {
+    apis: () => ({ hypixel: { keyOkAt: T0 - 1000 }, sources: [] }),
+    hypixelKey: () => ({ expiresAt: exp, expiring: true, expired: false }),
+  } });
+  await t.m.check();
+  const warn = () => t.mails.filter(x => /истекает/.test(x.subject));
+  assert.equal(warn().length, 1);
+  assert.match(warn()[0].subject, /через 5 ч/);
+  assert.match(warn()[0].text, /Ключ Hypixel/);
+  t.set(T0 + 4 * 3600_000);
+  await t.m.check();
+  assert.equal(warn().length, 1, 'не повторяется каждые 3 часа');
+});
+
 test('сводка уходит раз в сутки после 9 утра и считает вчерашний день', async () => {
   const t = make({ now: Date.parse('2026-11-23T02:00:00Z') }); // 7:00 по Екатеринбургу
   t.m.view({ section: 'money' }, { ip: '1', ua: UA });
