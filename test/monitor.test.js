@@ -348,3 +348,26 @@ test('подвисания: счётчики по устройству и раз
   assert.deepEqual(j.sections.map(([k]) => k), ['money', 'other']); // «<x>» → other; pets открыт меньше 10 минут — не в списке
   assert.ok(m.summary().today.jank.sections.every(([k]) => /^[a-z0-9-]+$/.test(k)));
 });
+
+test('один день по клику на столбик: весь блок за день, сравнение с днём раньше, чужие даты — нет', () => {
+  const t = make();
+  t.m.view({ section: 'money' }, { ip: '1.1.1.1', ua: UA });
+  t.set(T0 + 24 * 3600_000);
+  t.m.view({ section: 'money' }, { ip: '2.2.2.2', ua: PHONE });
+  t.m.view({ section: 'guides' }, { ip: '3.3.3.3', ua: UA });
+  const d = t.m.dayStatsOf('2026-11-24');
+  assert.equal(d.stats.visitors, 2);
+  assert.equal(d.stats.devices.mobile, 1);
+  assert.equal(d.prev.views, 1); // сегодня — со вчера к этому же часу (12:00)
+  const y = t.m.dayStatsOf('2026-11-23');
+  assert.equal(y.stats.visitors, 1);
+  assert.equal(y.prev.visitors, 0);
+  assert.equal(y.hours.reduce((a, b) => a + b, 0), 1);
+  for (const bad of ['2026-11-25', '2025-01-01', '../x', '']) assert.equal(t.m.dayStatsOf(bad), null);
+  const s = t.m.summary();
+  assert.equal(s.prev.today.views, 1);
+  const last = s.days.at(-1);
+  assert.equal(last.mobile, 1);
+  assert.equal(last.hours.length, 24);
+  assert.ok(Array.isArray(last.countries));
+});

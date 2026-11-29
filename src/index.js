@@ -656,6 +656,11 @@ app.get('/api/status', (req, res) => res.set('Cache-Control', 'no-store').json(s
 app.get('/api/admin/status', auth.requireAdmin, (req, res) => res.set('Cache-Control', 'no-store').json({ ...status.adminStatus(), perf: perf.summary() }));
 // Посещения, ошибки, тревоги и почта — блоки на странице «Сервер»
 app.get('/api/admin/monitor', auth.requireAdmin, (req, res) => res.set('Cache-Control', 'no-store').json({ ...monitor.summary(), geo: geo.info() }));
+app.get('/api/admin/monitor/day/:day', auth.requireAdmin, (req, res) => {
+  const d = monitor.dayStatsOf(req.params.day);
+  res.set('Cache-Control', 'no-store');
+  return d ? res.json(d) : res.status(404).json({ error: 'Нет такого дня' });
+});
 app.post('/api/admin/monitor/resolve', auth.requireAdmin, express.json({ limit: '1kb' }), (req, res) => res.json({ ok: monitor.resolve(String(req.body?.fp || '')) }));
 app.post('/api/admin/monitor/test-mail', auth.requireAdmin, async (req, res) => {
   if (!mailerInfo().configured) return res.json({ ok: false, error: 'Почта не настроена: впиши в .env SMTP_USER и SMTP_PASS (или RESEND_API_KEY, или MAIL_DOMAIN)' });

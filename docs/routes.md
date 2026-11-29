@@ -74,6 +74,7 @@
 - `GET /api/admin/leaderboard/removed`
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
+- `GET /api/admin/monitor/day/:day`
 - `GET /api/admin/status`
 - `POST /api/admin/discord/feature/:id/channel`
 - `POST /api/admin/discord/feature/:id/roles`
