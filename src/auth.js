@@ -226,7 +226,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
   });
 
   // Что гостю можно без входа: чтение страниц и /api, кроме советчика и аккаунта; из POST — только иконки, «Обновить», отзыв и ответ на опрос
-  const GUEST_POST = new Set(['/api/icons', '/api/refresh', '/api/feedback', '/api/survey/answer']);
+  const GUEST_POST = new Set(['/api/icons', '/api/refresh', '/api/feedback', '/api/survey/answer', '/api/progress-survey/submit']);
   function guestAllowed(req) {
     if (!publicView) return false;
     // Express сравнивает маршруты без учёта регистра (/api/Live = /api/live) — сравниваем так же

@@ -140,6 +140,14 @@
 - `POST /api/market/sessions`
 - `POST /api/market/settings`
 
+## /api/progress-survey
+
+- `GET /api/progress-survey`
+- `GET /api/progress-survey/results.csv`
+- `GET /api/progress-survey/results.json`
+- `GET /api/progress-survey/stats`
+- `POST /api/progress-survey/submit`
+
 ## /api/roadmap
 
 - `GET /api/roadmap/cart`
