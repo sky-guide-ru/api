@@ -137,7 +137,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
   }
   const view = (w) => {
     const u = w.u;
-    return { name: u.name, role: u.role, admin: u.role === 'admin', owner: users.isOwner(u.name), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
+    return { name: u.name, role: u.role, admin: u.role === 'admin', viewer: u.role === 'viewer', owner: users.isOwner(u.name), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
   };
 
   function tooMany(map, k, max, now) { const f = map.get(k); return f && f.n >= max && f.until > now ? f : null; }
@@ -349,7 +349,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
 
   router.post('/account/users', form, noCross, adminOnly, async (req, res) => {
     try {
-      const { u, note } = await checkProfile(users.add({ name: req.body?.name, profile: req.body?.profile }));
+      const { u, note } = await checkProfile(users.add({ name: req.body?.name, profile: req.body?.profile, role: req.body?.role }));
       back(res, tx`Аккаунт ${u.name} создан. Нажми «Выдать пароль» и отправь пароль другу.${note ? ` ⚠️ ${note}` : ''}`, note ? 'warn' : 'ok');
     } catch (e) { back(res, e.message, 'err'); }
   });
@@ -369,7 +369,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
       const old = name;
       // Опечатка в нике друга: исправляем, не удаляя аккаунт (пароль тот же, войти нужно заново)
       if (req.body?.newName && String(req.body.newName).trim() !== name) { name = users.rename(name, req.body.newName).name; if (name !== old) events.emit('renamed', old, name); }
-      const { u, note } = await checkProfile(users.update(name, { profile: req.body?.profile, dailyUsd: req.body?.dailyUsd }));
+      const { u, note } = await checkProfile(users.update(name, { profile: req.body?.profile, dailyUsd: req.body?.dailyUsd, ...(req.body?.role ? { role: req.body.role } : {}) }));
       const renamed = old !== u.name ? tx`Ник исправлен: ${old} → ${u.name}. Другу нужно войти заново с новым ником (пароль тот же). ` : '';
       back(res, note ? tx`${renamed}Сохранено, но проверь профиль. ${note}` : renamed ? renamed.trim() : tx`Сохранено: ${u.name}`, note ? 'warn' : 'ok');
     } catch (e) { back(res, e.message, 'err'); }
@@ -420,6 +420,10 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     isOwnerRequest: req => { const w = whoIs(req); return !!w && users.isOwner(w.u.name); },
     /** Только для владельца/админа: middleware для опасных /api-маршрутов */
     requireAdmin: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin) ? next() : res.status(403).json({ error: 'Это может только владелец сайта' })),
+    /** Владелец или друг с ролью «просмотр сервера»: только чтение страницы «Сервер» */
+    requireServerView: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin || req.sbUser.viewer) ? next() : res.status(403).json({ error: 'Это может только владелец сайта' })),
+    /** Советчик (ИИ) — не для роли «просмотр сервера» */
+    noViewer: (req, res, next) => (req.sbUser?.viewer ? res.status(403).json({ error: 'Советчик недоступен для этого аккаунта' }) : next()),
     /** Только для вошедших (гостю — 401 с адресом входа) */
     requireUser: (req, res, next) => (req.sbGuest ? res.status(401).json({ error: 'Нужен вход', login: '/login' }) : next()),
     _test: { makeToken, userFromToken, isLocal },
@@ -553,7 +557,7 @@ function accountPage({ me, must = false, flash = null, users = null, keys = null
     <div class="users">${users.map(u => tx`
       <div class="u"><img src="${head(u.name)}" alt="">
         <div>
-          <div><b>${esc(u.name)}</b>${u.owner ? '<span class="chip admin">владелец</span>' : ''}${u.hasPassword ? (u.mustChange && !u.owner ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '<span class="chip ok">пароль задан</span>') : '<span class="chip wait">ждёт пароль</span>'}</div>
+          <div><b>${esc(u.name)}</b>${u.owner ? '<span class="chip admin">владелец</span>' : ''}${u.role === 'viewer' ? '<span class="chip admin">просмотр сервера</span>' : ''}${u.hasPassword ? (u.mustChange && !u.owner ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '<span class="chip ok">пароль задан</span>') : '<span class="chip wait">ждёт пароль</span>'}</div>
           <div class="muted">последний вход: ${when(u.lastLoginAt)}</div>
           ${u.owner ? '' : tx`
           <form method="post" action="/account/users/update" class="row">
@@ -561,6 +565,7 @@ function accountPage({ me, must = false, flash = null, users = null, keys = null
             <div><label>Ник (если ошибся)</label><input name="newName" value="${esc(u.name)}" maxlength="20" autocapitalize="off" spellcheck="false"></div>
             <div><label>Профиль SkyBlock (пусто — тот, где играет)</label><input name="profile" value="${esc(u.profile)}" maxlength="40" placeholder="Pomegranate"></div>
             <div><label>Лимит ИИ-советчика, $/день</label><input name="dailyUsd" value="${u.dailyUsd ?? ''}" inputmode="decimal" placeholder="по умолчанию"></div>
+            ${u.role === 'admin' ? '' : `<div><label>Роль</label><select name="role">${[['friend', 'друг'], ['viewer', 'просмотр сервера']].map(([v, l]) => `<option value="${v}"${u.role === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`}
             <button type="submit" class="ghost">Сохранить</button>
           </form>
           <div class="row" style="margin-top:8px">
@@ -575,6 +580,7 @@ function accountPage({ me, must = false, flash = null, users = null, keys = null
       <div class="row">
         <div><label>Ник в Minecraft</label><input name="name" required maxlength="16" pattern="[A-Za-z0-9_]{1,16}" placeholder="Ник"></div>
         <div><label>Профиль (необязательно)</label><input name="profile" maxlength="40" placeholder="тот, где играет"></div>
+        <div><label>Роль</label><select name="role">${[['friend', 'друг'], ['viewer', 'просмотр сервера']].map(([v, l]) => `<option value="${v}"${'friend' === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         <button type="submit">Создать</button>
       </div>
     </form>` : '';
@@ -601,7 +607,7 @@ function accountPage({ me, must = false, flash = null, users = null, keys = null
     </form>` : '';
 
   return shell(must ? 'Новый пароль' : 'Аккаунт', `
-    <div class="who"><img src="${head(me.name)}" alt=""><div><h1>${esc(me.name)}</h1><div class="muted">${me.admin ? 'владелец сайта' : 'друг'}${me.local ? ' · вход с этого ПК без пароля' : ''}</div></div></div>
+    <div class="who"><img src="${head(me.name)}" alt=""><div><h1>${esc(me.name)}</h1><div class="muted">${me.admin ? 'владелец сайта' : me.viewer ? 'просмотр сервера' : 'друг'}${me.local ? ' · вход с этого ПК без пароля' : ''}</div></div></div>
     ${fl}
     ${pwForm}
     ${must ? `<div class="links" style="margin-top:18px"><form method="post" action="/logout"><button type="submit" class="ghost">Это не мой аккаунт — выйти</button></form></div>` : tx`<div class="links" style="margin-top:18px"><a class="btn ghost" href="${esc(next || '/')}">← На сайт</a>

@@ -478,7 +478,7 @@ app.get('/api/refs/data', (req, res) => {
 });
 
 // Живой советчик: сторож изменений + Claude (ключ ANTHROPIC_API_KEY в .env). Маршруты /api/live/* — за паролем сайта.
-app.use('/api/live', auth.requireUser); // вторая защита: советчик гостю недоступен при любом написании адреса
+app.use('/api/live', auth.requireUser, auth.noViewer); // вторая защита: советчик гостю недоступен при любом написании адреса
 const liveAdvisor = attachLiveAdvisor({
   app, bus, state, dataDir: config.dataDir,
   deps: {
@@ -655,10 +655,21 @@ function buildId() {
 app.get('/api/version', (req, res) => res.json({ build: buildId() }));
 // Лампочка нагрузки для игроков и подробная панель для владельца (#/status)
 app.get('/api/status', (req, res) => res.set('Cache-Control', 'no-store').json(status.publicStatus()));
-app.get('/api/admin/status', auth.requireAdmin, (req, res) => res.set('Cache-Control', 'no-store').json({ ...status.adminStatus(), perf: perf.summary() }));
+// Роль «просмотр сервера» видит те же цифры, но без расхода ключа Hypixel по дням и без кнопок (POST — только владельцу)
+const viewerOnly = req => !!req.sbUser?.viewer && !req.sbUser.admin;
+app.get('/api/admin/status', auth.requireServerView, (req, res) => {
+  const s = { ...status.adminStatus(), perf: perf.summary() };
+  if (viewerOnly(req) && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
+  res.set('Cache-Control', 'no-store').json(s);
+});
 // Посещения, ошибки, тревоги и почта — блоки на странице «Сервер»
-app.get('/api/admin/monitor', auth.requireAdmin, (req, res) => res.set('Cache-Control', 'no-store').json({ ...monitor.summary(), geo: geo.info() }));
-app.get('/api/admin/monitor/day/:day', auth.requireAdmin, (req, res) => {
+app.get('/api/admin/monitor', auth.requireServerView, (req, res) => {
+  const m = { ...monitor.summary(), geo: geo.info() };
+  // Блок почты (адрес, способ отправки) и тревоги — только владельцу
+  if (viewerOnly(req)) { delete m.mail; delete m.discord; m.alerts = []; m.viewer = true; }
+  res.set('Cache-Control', 'no-store').json(m);
+});
+app.get('/api/admin/monitor/day/:day', auth.requireServerView, (req, res) => {
   const d = monitor.dayStatsOf(req.params.day);
   res.set('Cache-Control', 'no-store');
   return d ? res.json(d) : res.status(404).json({ error: 'Нет такого дня' });
