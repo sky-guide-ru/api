@@ -44,7 +44,7 @@ test('без почты отзыв сохраняется на диск; с по
 
   const sent = [];
   const env = { SMTP_USER: 'owner@gmail.com', SMTP_PASS: 'abcd efgh ijkl mnop' };
-  const fb = createFeedback({ dataDir: dir, env, send: async (cfg, msg) => sent.push({ cfg, msg }) });
+  const fb = createFeedback({ dataDir: dir, env, send: async (cfg, msg) => { sent.push({ cfg, msg }); return { via: 'smtp' }; } });
   assert.equal(fb.list().length, 1, 'старые отзывы подхватились с диска');
   const v = validateFeedback({ text: 'кнопка не жмётся', screenshot: PNG });
   const r2 = fb.add(v.item, v.shot, { user: 'Friend' });
@@ -55,6 +55,7 @@ test('без почты отзыв сохраняется на диск; с по
   assert.equal(sent[0].msg.attachments.length, 1);
   assert.ok(fs.existsSync(fb.shotFile(r2.id)));
   assert.ok(fb.get(r2.id).mailed);
+  assert.equal(fb.get(r2.id).mailedVia, 'smtp', 'видно, каким способом ушло письмо');
   assert.equal(fb.mailStatus().to, 'o…r@gmail.com', 'адрес только маской');
   assert.ok(!JSON.stringify(fb.mailStatus()).includes('owner@'));
   assert.ok(fb.setStatus(r2.id, 'done') && fb.get(r2.id).status === 'done');
