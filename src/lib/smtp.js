@@ -52,8 +52,13 @@ function viaResendOrSmtp(env) {
   const to = String(env.MAIL_TO || env.FEEDBACK_TO || env.SMTP_USER || '').trim();
   if (!to) return smtp;
   // Без своего домена Resend шлёт только с onboarding@resend.dev и только на почту, с которой зарегистрирован аккаунт
-  const from = String(env.RESEND_FROM || '').trim() || 'onboarding@resend.dev';
-  return { transport: 'resend', host: 'api.resend.com', key, to, from, smtp };
+  const own = String(env.RESEND_FROM || '').trim();
+  // RESEND_FROM не задан — сайт сам пробует noreply@свой домен: как только домен подтверждён в Resend (Verified),
+  // письма идут с него без правки .env. Пока не подтверждён, Resend отвечает 403 — тогда onboarding@resend.dev
+  const site = String(env.MAIL_DOMAIN || '').trim() || (/^https?:\/\/([^/:]+)/i.exec(String(env.SITE_URL || '').trim()) || [])[1] || '';
+  const domain = site.toLowerCase().replace(/^@/, '').replace(/^www\./, '');
+  const auto = !own && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) && domain !== 'localhost' ? `noreply@${domain}` : null;
+  return { transport: 'resend', host: 'api.resend.com', key, to, from: own || 'onboarding@resend.dev', ...(auto ? { ownFrom: auto } : {}), smtp };
 }
 
 function smtpOnly(env) {
@@ -160,10 +165,31 @@ export async function sendMail(cfg, msg, opts = {}) {
   }
 }
 
+// Свой домен в Resend ещё не подтверждён — не пробуем его снова целый час (каждое письмо — лишний запрос)
+const ownFromFail = new Map();
+const ownFromRetryMs = 3_600_000;
+
 /** Отправка через Resend (HTTPS, порт 443 — его хостинги не закрывают) */
-async function resendSend(cfg, msg, { timeoutMs = 20_000, fetchImpl = fetch } = {}) {
+async function resendSend(cfg, msg, opts = {}) {
+  const { now = Date.now() } = opts;
+  const failedAt = cfg.ownFrom ? ownFromFail.get(cfg.ownFrom) : null;
+  if (cfg.ownFrom && !(failedAt && now - failedAt < ownFromRetryMs)) {
+    try {
+      await resendOnce(cfg, cfg.ownFrom, msg, opts);
+      ownFromFail.delete(cfg.ownFrom);
+      return;
+    } catch (e) {
+      // 403/422 — домен не подтверждён: шлём с общего адреса. Остальное (сеть, ключ) — та же ошибка и там
+      if (e.status !== 403 && e.status !== 422) throw e;
+      ownFromFail.set(cfg.ownFrom, now);
+    }
+  }
+  await resendOnce(cfg, cfg.from, msg, opts);
+}
+
+async function resendOnce(cfg, from, msg, { timeoutMs = 20_000, fetchImpl = fetch } = {}) {
   const body = {
-    from: `${cleanHeader('Sky Guide')} <${cleanHeader(cfg.from).replace(/^.*<|>.*$/g, '')}>`,
+    from: `${cleanHeader('Sky Guide')} <${cleanHeader(from).replace(/^.*<|>.*$/g, '')}>`,
     to: [cleanHeader(cfg.to)],
     subject: cleanHeader(msg.subject),
     text: msg.text,

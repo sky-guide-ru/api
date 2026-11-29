@@ -190,3 +190,27 @@ test('ptrReady: сверяет обратную запись IP с именем 
   const nf = { resolve4: async () => [], reverse: async () => { throw Object.assign(new Error('nf'), { code: 'ENOTFOUND' }); } };
   assert.equal((await ptrReady(none, { dns: nf, now: 1 })).ok, false);
 });
+
+test('Resend: сам пробует noreply@свой домен, пока домен не подтверждён — onboarding@resend.dev', async () => {
+  const froms = [];
+  let verified = false;
+  const fetchImpl = async (url, o) => {
+    const from = JSON.parse(o.body).from; froms.push(from);
+    if (from.includes('sky-guide.test') && !verified) return { ok: false, status: 403, json: async () => ({ message: 'The sky-guide.test domain is not verified' }) };
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const cfg = smtpConfig({ RESEND_API_KEY: 'k', MAIL_TO: 'me@gmail.com', SITE_URL: 'https://www.sky-guide.test' });
+  assert.equal(cfg.ownFrom, 'noreply@sky-guide.test');
+  assert.deepEqual(await sendMail(cfg, { subject: 's', text: 't' }, { fetchImpl, now: 1000 }), { via: 'resend' });
+  assert.deepEqual(froms, ['Sky Guide <noreply@sky-guide.test>', 'Sky Guide <onboarding@resend.dev>']);
+  // Час не пробуем снова
+  froms.length = 0;
+  await sendMail(cfg, { subject: 's', text: 't' }, { fetchImpl, now: 2000 });
+  assert.deepEqual(froms, ['Sky Guide <onboarding@resend.dev>']);
+  // Домен подтвердили — через час письма идут с него
+  verified = true; froms.length = 0;
+  await sendMail(cfg, { subject: 's', text: 't' }, { fetchImpl, now: 1000 + 3_600_001 });
+  assert.deepEqual(froms, ['Sky Guide <noreply@sky-guide.test>']);
+  // RESEND_FROM задан — только он
+  assert.equal(smtpConfig({ RESEND_API_KEY: 'k', MAIL_TO: 'me@gmail.com', SITE_URL: 'https://sky-guide.test', RESEND_FROM: 'a@b.ru' }).ownFrom, undefined);
+});
