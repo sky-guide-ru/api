@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createAccountStore } from '../src/account-store.js';
 
-test('real server checks UUID before granting a public account own-profile write access', { timeout: 60_000 }, async () => {
+for (const hidden of [false, true]) test(`real server checks UUID before granting public profile access (hidden=${hidden})`, { timeout: 60_000 }, async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sky-account-access-'));
   const uuid = '0123456789abcdef0123456789abcdef';
   const profiles = { success: true, profiles: [{ profile_id: 'b'.repeat(32), cute_name: 'Apple', selected: true,
@@ -25,15 +25,16 @@ test('real server checks UUID before granting a public account own-profile write
     await import(${JSON.stringify(new URL('../src/index.js', import.meta.url).href)});`);
   const child = spawn(process.execPath, [bootstrap], { cwd: new URL('..', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, DATA_DIR: dataDir, PORT: String(port), PLAYER: 'Steve', AUTH_LOCAL: '0', SITE_PASSWORD: 'test-only-password',
-      HYPIXEL_API_KEY: '', ANTHROPIC_API_KEY: '', PRICE_BACKFILL: '0', DISCORD_BOT_TOKEN: '', DISCORD_ALERTS_WEBHOOK: '', DISCORD_NEWS_WEBHOOK: '', DISCORD_EVENTS_WEBHOOK: '' } });
+      HIDDEN_PLAYERS: hidden ? 'Steve' : '', HYPIXEL_API_KEY: '', ANTHROPIC_API_KEY: '', PRICE_BACKFILL: '0', DISCORD_BOT_TOKEN: '', DISCORD_ALERTS_WEBHOOK: '', DISCORD_NEWS_WEBHOOK: '', DISCORD_EVENTS_WEBHOOK: '' } });
   let log = ''; child.stdout.on('data', d => { log += d; }); child.stderr.on('data', d => { log += d; });
   try {
     let state;
     for (let i = 0; i < 250; i++) {
-      try { const response = await fetch(`${base}/api/state`, { headers: { cookie } }); state = await response.json(); if (state.member) break; } catch { /* starting */ }
+      try { const response = await fetch(`${base}/api/state`, { headers: { cookie } }); state = await response.json(); if (state.member || (hidden && state.errorCode === 'HIDDEN')) break; } catch { /* starting */ }
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    assert.ok(state?.member, log.slice(-1200));
+    if (hidden) { assert.equal(state.errorCode, 'HIDDEN', log.slice(-1200)); assert.equal(state.member, null); }
+    else assert.ok(state?.member, log.slice(-1200));
     assert.equal(state.view.owner, false, 'recycled Minecraft name is not proof of UUID ownership');
     assert.deepEqual(state.feed, []); assert.deepEqual(state.history, []);
     const write = await fetch(`${base}/api/collectibles/marks`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'fairy', id: 'hub:1,2,3', value: true }) });

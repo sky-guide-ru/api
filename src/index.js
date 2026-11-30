@@ -450,11 +450,18 @@ app.use('/api', (req, res, next) => {
   req.sbSelf = self;
   // Вкладка в фоне (клиент шлёт X-SB-Hidden: 1): данные отдаём из кэша, ради неё лимит Hypixel не тратим
   const visible = req.get('X-SB-Hidden') !== '1';
+  const checkPublicPrivacy = v => {
+    if (u?.publicAccount && normalizeUuidForView(v.member?.uuid) !== u.uuid
+      && [v.player?.name, want?.player].some(n => hiddenPlayers().has(String(n || '').toLowerCase()))) {
+      const error = new Error('Игрок попросил не показывать его профиль на этом сайте'); error.code = 'HIDDEN'; throw error;
+    }
+  };
   req.sbView = async ({ force = false, peek = false } = {}) => {
     // Гость без ника не получает «профиль по умолчанию» (это профиль владельца) — сайт просит ввести ник
     if (!want && req.sbGuest) { const e = new Error('Введи ник игрока'); e.code = 'NO_PLAYER'; throw e; }
     if (!want || players.isOwner(want)) {
       if (visible || force) markOwnerWatched();
+      checkPublicPrivacy(state);
       const mine = !req.sbGuest && (self || !home) && (!u?.publicAccount || normalizeUuidForView(state.member?.uuid) === u.uuid);
       // Лента событий и история владельца — то, что сайт копит сам (когда играл, что покупал). Посторонним — нет
       return { owner: true, self: mine, want, ...state, ...((mine && !u?.publicAccount) || u?.admin ? {} : { feed: [], history: [] }) };
@@ -462,6 +469,7 @@ app.use('/api', (req, res, next) => {
     // Свой профиль друга обновляется чаще (раз в минуту, пока открыт), чужие — раз в 3 минуты
     const t0 = Date.now();
     const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force });
+    checkPublicPrivacy(v);
     // Кэш профилей: данные собраны до этого запроса — ушли сразу из памяти; собраны сейчас — ждали Hypixel
     if (!peek) perf.profileView(!!v.member && v.updatedAt < t0);
     // У друзей с аккаунтом сайт хранит историю постоянно: она видна только им самим и владельцу
