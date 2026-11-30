@@ -1,9 +1,11 @@
+import { mountAccountLogin } from './account-login.js';
+import { createAccountStore } from './account-store.js';
 import 'dotenv/config'; // .env читает api, ядро его не грузит (core 0.2)
 // Первым: учёт внешних API оборачивает fetch до того, как его возьмут остальные модули (SDK советчика и др.)
 import { apiStats, keySince } from '@sky-guide/core/lib/api-stats.js';
 import { PARTS, statePart, partVersions, lightAnalysis, lightMember } from '@sky-guide/core/lib/state-parts.js';
 import { createStatus, HYPIXEL_LIMIT } from './status.js';
-import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
+import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, resolveName, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
 import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
 import { rankFor } from '@sky-guide/core/rank.js';
 import { bingoRawFor, statusFor, knownStatus, skyblockNews } from '@sky-guide/core/live.js';
@@ -161,6 +163,10 @@ const hypixelKey = createHypixelKey({
     refreshProfile().catch(() => {});
   },
 });
+mountAccountLogin(app, { auth, env: process.env, siteUrl: publicConfig(process.env).siteUrl,
+  resolveUuid: async name => state.member?.uuid && String(state.player?.name || '').toLowerCase() === name.toLowerCase()
+    ? { uuid: state.member.uuid, name: state.player.name } : resolveUuid(name), resolveName, getPlayer,
+  store: createAccountStore({ file: path.join(config.dataDir, 'public-accounts.json') }), settingsFile: path.join(config.dataDir, 'discord-oauth.json') });
 const discordLinking = mountDiscordLink(app, { env: process.env, store: discordLinks,
   live: () => { const v = botSettings.get('verify'); return { on: v.on, guildId: botGuildId() || undefined, roleId: v.role, syncNick: v.nick }; }, siteUrl: publicConfig(process.env).siteUrl, clientIp: auth.clientIp, resolveUuid, getPlayer });
 app.get(['/og.png', '/og-en.png'], (req, res) => res.set('Cache-Control', 'public, max-age=86400').type('image/png').sendFile(path.join(config.webDist, req.path.slice(1))));
@@ -423,16 +429,17 @@ bus.on('profile', recordOwner); bus.on('prices', recordOwner);
 bus.on('profile', () => warmEnAnalysis()); bus.on('prices', () => warmEnAnalysis());
 const players = createPlayers({ owner: () => state, ownerName: () => config.player, maxViews: 60, diskCache: createDiskCache({ dir: path.join(config.dataDir, 'hypixel-cache') }), rankFor, guildFor: guildForBoard, bingoFor: bingoRawFor, bingoEvent, statusFor, historyFiles, keepHistory: name => !!auth.users.get(name), onUpdate: v => board.record(v) });
 auth.setProfileLookup(name => players.profileNames(name)); // проверка профиля друга на /account
-// Гость без входа может открыть не больше 30 разных ников за 10 минут с одного IP — чтобы перебор ников не съел лимит Hypixel
+// Гость и обычный Discord-аккаунт делят один лимит разных профилей на IP за 10 минут. Парольные роли работают как раньше.
 const guestLimiter = createGuestLimiter({ max: Number(process.env.GUEST_PLAYERS_PER_10MIN) || 30 });
 app.use('/api', (req, res, next) => {
   const u = req.sbUser;
   let want = readViewRequest(req);
-  if (req.sbGuest && want && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
-    return res.status(429).json({ status: 'error', error: 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' });
-  }
-  const home = u && !auth.users.isOwner(u.name) ? { player: u.name, profile: u.profile || '' } : null;
+  const normalizeUuidForView = uuid => String(uuid || '').replace(/-/g, '').toLowerCase();
+  const home = u && (u.publicAccount || !auth.users.isOwner(u.name)) ? { player: u.name, profile: u.profile || '' } : null;
   if (!want && home) want = home;
+  if ((req.sbGuest || u?.publicAccount) && want && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
+    return res.status(429).json({ status: 'error', error: u?.publicAccount ? 'Слишком много попыток. Попробуйте позже.' : 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' });
+  }
   // Игрок попросил скрыть профиль (HIDDEN_PLAYERS): посторонним не показываем, сам игрок и владелец видят
   if (want && String(want.player || '').toLowerCase() !== String(u?.name || '').toLowerCase() && !u?.admin && hiddenPlayers().has(String(want.player || '').toLowerCase())) {
     return res.status(404).json({ status: 'error', error: 'Игрок попросил не показывать его профиль на этом сайте', errorCode: 'HIDDEN' });
@@ -443,24 +450,32 @@ app.use('/api', (req, res, next) => {
   req.sbSelf = self;
   // Вкладка в фоне (клиент шлёт X-SB-Hidden: 1): данные отдаём из кэша, ради неё лимит Hypixel не тратим
   const visible = req.get('X-SB-Hidden') !== '1';
+  const checkPublicPrivacy = v => {
+    if (u?.publicAccount && normalizeUuidForView(v.member?.uuid) !== u.uuid
+      && [v.player?.name, want?.player].some(n => hiddenPlayers().has(String(n || '').toLowerCase()))) {
+      const error = new Error('Игрок попросил не показывать его профиль на этом сайте'); error.code = 'HIDDEN'; throw error;
+    }
+  };
   req.sbView = async ({ force = false, peek = false } = {}) => {
     // Гость без ника не получает «профиль по умолчанию» (это профиль владельца) — сайт просит ввести ник
     if (!want && req.sbGuest) { const e = new Error('Введи ник игрока'); e.code = 'NO_PLAYER'; throw e; }
     if (!want || players.isOwner(want)) {
       if (visible || force) markOwnerWatched();
-      const mine = !req.sbGuest && (self || !home);
+      checkPublicPrivacy(state);
+      const mine = !req.sbGuest && (self || !home) && (!u?.publicAccount || normalizeUuidForView(state.member?.uuid) === u.uuid);
       // Лента событий и история владельца — то, что сайт копит сам (когда играл, что покупал). Посторонним — нет
-      return { owner: true, self: mine, want, ...state, ...(mine || u?.admin ? {} : { feed: [], history: [] }) };
+      return { owner: true, self: mine, want, ...state, ...((mine && !u?.publicAccount) || u?.admin ? {} : { feed: [], history: [] }) };
     }
     // Свой профиль друга обновляется чаще (раз в минуту, пока открыт), чужие — раз в 3 минуты
     const t0 = Date.now();
     const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force });
+    checkPublicPrivacy(v);
     // Кэш профилей: данные собраны до этого запроса — ушли сразу из памяти; собраны сейчас — ждали Hypixel
     if (!peek) perf.profileView(!!v.member && v.updatedAt < t0);
     // У друзей с аккаунтом сайт хранит историю постоянно: она видна только им самим и владельцу
     // Ник берём уже определённый (по uuid или русской раскладке спросить могли иначе)
-    const hideTracked = !self && !u?.admin && [want.player, v.player?.name, fixNick(want.player)].some(n => n && auth.users.get(n));
-    return { owner: false, self, want, ...v, ...(hideTracked ? { feed: [], history: [], historyKey: null } : {}) };
+    const hideTracked = (!self || u?.publicAccount) && !u?.admin && [want.player, v.player?.name, fixNick(want.player)].some(n => n && auth.users.get(n));
+    return { owner: false, self: self && (!u?.publicAccount || normalizeUuidForView(v.member?.uuid) === u.uuid), want, ...v, ...(hideTracked ? { feed: [], history: [], historyKey: null } : {}) };
   };
   next();
 });
@@ -627,8 +642,8 @@ app.get('/api/compare', async (req, res) => {
     if (!req.sbUser?.admin && want.player.toLowerCase() !== String(req.sbUser?.name || '').toLowerCase() && hiddenPlayers().has(want.player.toLowerCase())) {
       return { query: want, error: 'Игрок попросил не показывать его профиль на этом сайте', errorCode: 'HIDDEN' };
     }
-    if (req.sbGuest && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
-      return { query: want, error: 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' };
+    if ((req.sbGuest || req.sbUser?.publicAccount) && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
+      return { query: want, error: req.sbUser?.publicAccount ? 'Слишком много попыток. Попробуйте позже.' : 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' };
     }
     try {
       const v = players.isOwner(want) ? { ...state } : await players.get(want);
@@ -718,7 +733,7 @@ app.get('/api/stream', (req, res) => {
   const onLive = d => send('live', d);
   send('hello', { build: buildId() });
   bus.on('profile', onProfile); bus.on('prices', onPrices);
-  if (!req.sbGuest) bus.on('live', onLive); // события советчика — про профиль владельца, гостю они не нужны
+  if (!req.sbGuest && !req.sbUser?.publicAccount) bus.on('live', onLive); // события советчика недоступны гостям и обычным Discord-аккаунтам
   const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
   req.on('close', () => { streams.release(ip); bus.off('profile', onProfile); bus.off('prices', onPrices); bus.off('live', onLive); clearInterval(ping); });
 });

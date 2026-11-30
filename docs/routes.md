@@ -164,6 +164,11 @@
 
 ## /v1
 
+- `GET /v1/account/discord/callback`
+- `GET /v1/account/discord/settings`
+- `GET /v1/account/discord/start`
+- `GET /v1/account/discord/verify`
+- `GET /v1/account/preferences`
 - `GET /v1/auctions`
 - `GET /v1/bazaar`
 - `GET /v1/calendar`
@@ -213,6 +218,9 @@
 - `GET /v1/search`
 - `GET /v1/status`
 - `GET /v1/version`
+- `POST /v1/account/discord/verify`
+- `PUT /v1/account/discord/settings`
+- `PUT /v1/account/preferences`
 
 ## Вход и аккаунт
 

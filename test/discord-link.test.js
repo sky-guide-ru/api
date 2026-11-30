@@ -72,6 +72,7 @@ test('сверка имени Discord: новое имя, старое Имя#12
   assert.ok(sameDiscord('Steve#1234', { username: 'Steve', discriminator: '1234' }));
   assert.ok(!sameDiscord('other', { username: 'steve_dc' }));
   assert.ok(!sameDiscord('', { username: 'steve_dc' }));
+  assert.ok(!sameDiscord('Steve', { username: 'Steve', discriminator: '1234' }), 'legacy tags require the discriminator; a bare shared name is not identity proof');
 });
 
 test('состояние входа подписано и устаревает', () => {
