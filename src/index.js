@@ -1,9 +1,11 @@
+import { mountAccountLogin } from './account-login.js';
+import { createAccountStore } from './account-store.js';
 import 'dotenv/config'; // .env читает api, ядро его не грузит (core 0.2)
 // Первым: учёт внешних API оборачивает fetch до того, как его возьмут остальные модули (SDK советчика и др.)
 import { apiStats, keySince } from '@sky-guide/core/lib/api-stats.js';
 import { PARTS, statePart, partVersions, lightAnalysis, lightMember } from '@sky-guide/core/lib/state-parts.js';
 import { createStatus, HYPIXEL_LIMIT } from './status.js';
-import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
+import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, resolveName, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
 import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
 import { rankFor } from '@sky-guide/core/rank.js';
 import { bingoRawFor, statusFor, knownStatus, skyblockNews } from '@sky-guide/core/live.js';
@@ -161,6 +163,10 @@ const hypixelKey = createHypixelKey({
     refreshProfile().catch(() => {});
   },
 });
+mountAccountLogin(app, { auth, env: process.env, siteUrl: publicConfig(process.env).siteUrl,
+  resolveUuid: async name => state.member?.uuid && String(state.player?.name || '').toLowerCase() === name.toLowerCase()
+    ? { uuid: state.member.uuid, name: state.player.name } : resolveUuid(name), resolveName, getPlayer,
+  store: createAccountStore({ file: path.join(config.dataDir, 'public-accounts.json') }), settingsFile: path.join(config.dataDir, 'discord-oauth.json') });
 const discordLinking = mountDiscordLink(app, { env: process.env, store: discordLinks,
   live: () => { const v = botSettings.get('verify'); return { on: v.on, guildId: botGuildId() || undefined, roleId: v.role, syncNick: v.nick }; }, siteUrl: publicConfig(process.env).siteUrl, clientIp: auth.clientIp, resolveUuid, getPlayer });
 app.get(['/og.png', '/og-en.png'], (req, res) => res.set('Cache-Control', 'public, max-age=86400').type('image/png').sendFile(path.join(config.webDist, req.path.slice(1))));
@@ -431,7 +437,8 @@ app.use('/api', (req, res, next) => {
   if (req.sbGuest && want && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
     return res.status(429).json({ status: 'error', error: 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' });
   }
-  const home = u && !auth.users.isOwner(u.name) ? { player: u.name, profile: u.profile || '' } : null;
+  const normalizeUuidForView = uuid => String(uuid || '').replace(/-/g, '').toLowerCase();
+  const home = u && (u.publicAccount || !auth.users.isOwner(u.name)) ? { player: u.name, profile: u.profile || '' } : null;
   if (!want && home) want = home;
   // Игрок попросил скрыть профиль (HIDDEN_PLAYERS): посторонним не показываем, сам игрок и владелец видят
   if (want && String(want.player || '').toLowerCase() !== String(u?.name || '').toLowerCase() && !u?.admin && hiddenPlayers().has(String(want.player || '').toLowerCase())) {
@@ -448,9 +455,9 @@ app.use('/api', (req, res, next) => {
     if (!want && req.sbGuest) { const e = new Error('Введи ник игрока'); e.code = 'NO_PLAYER'; throw e; }
     if (!want || players.isOwner(want)) {
       if (visible || force) markOwnerWatched();
-      const mine = !req.sbGuest && (self || !home);
+      const mine = !req.sbGuest && (self || !home) && (!u?.publicAccount || normalizeUuidForView(state.member?.uuid) === u.uuid);
       // Лента событий и история владельца — то, что сайт копит сам (когда играл, что покупал). Посторонним — нет
-      return { owner: true, self: mine, want, ...state, ...(mine || u?.admin ? {} : { feed: [], history: [] }) };
+      return { owner: true, self: mine, want, ...state, ...((mine && !u?.publicAccount) || u?.admin ? {} : { feed: [], history: [] }) };
     }
     // Свой профиль друга обновляется чаще (раз в минуту, пока открыт), чужие — раз в 3 минуты
     const t0 = Date.now();
@@ -459,8 +466,8 @@ app.use('/api', (req, res, next) => {
     if (!peek) perf.profileView(!!v.member && v.updatedAt < t0);
     // У друзей с аккаунтом сайт хранит историю постоянно: она видна только им самим и владельцу
     // Ник берём уже определённый (по uuid или русской раскладке спросить могли иначе)
-    const hideTracked = !self && !u?.admin && [want.player, v.player?.name, fixNick(want.player)].some(n => n && auth.users.get(n));
-    return { owner: false, self, want, ...v, ...(hideTracked ? { feed: [], history: [], historyKey: null } : {}) };
+    const hideTracked = (!self || u?.publicAccount) && !u?.admin && [want.player, v.player?.name, fixNick(want.player)].some(n => n && auth.users.get(n));
+    return { owner: false, self: self && (!u?.publicAccount || normalizeUuidForView(v.member?.uuid) === u.uuid), want, ...v, ...(hideTracked ? { feed: [], history: [], historyKey: null } : {}) };
   };
   next();
 });

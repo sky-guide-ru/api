@@ -2,5 +2,7 @@
 
 ## Unreleased
 
+- Browser Discord sign-in uses identify, verified UUID bindings and sessions without storing OAuth tokens; owner-page OAuth settings and revisioned per-UUID/profile preference sync.
+
 - English SEO pages keep navigation, guide links, structured-data URLs and `inLanguage` in English. Canonical and reciprocal RU/EN hreflang links remain consistent with the sitemap.
 - Pin core v0.2.119 with the optional Coflnet history/icon fix.

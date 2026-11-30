@@ -1,3 +1,5 @@
+import { mountAccountLogin } from '../src/account-login.js';
+import { createAuth } from '../src/auth.js';
 // /v1: каждая ручка есть в openapi.yaml и наоборот, ответы на фикстурах проходят проверку по схемам описания,
 // данные игроков — только по ключу, лимиты, ошибки в одном виде.
 import { test } from 'node:test';
@@ -152,10 +154,20 @@ async function get(base, url, tpl, { headers = {}, status = 200 } = {}) {
 // ---------- Описание ↔ код ----------
 test('каждая ручка /v1 есть в openapi.yaml и наоборот', () => {
   const router = createV1(makeDeps());
-  const inCode = router.stack.filter(l => l.route).map(l => `/v1${l.route.path}`.replace(/:(\w+)/g, '{$1}')).sort();
+  const browser = express();
+  mountAccountLogin(browser, { auth: createAuth({ AUTH_LOCAL: '0' }), resolveUuid: async () => null, getPlayer: async () => null });
+  const accountRoutes = browser.router.stack.filter(l => l.route);
+  const accountPaths = [...new Set(accountRoutes.map(l => l.route.path))];
+  const inCode = router.stack.filter(l => l.route).map(l => `/v1${l.route.path}`.replace(/:(\w+)/g, '{$1}')).concat(accountPaths).sort();
   const inSpec = Object.keys(spec.paths).filter(p => p.startsWith('/v1/')).sort();
   assert.deepEqual(inCode, inSpec);
   for (const p of inSpec) {
+    if (p.startsWith('/v1/account/')) {
+      const methods = accountRoutes.filter(l => l.route.path === p).flatMap(l => Object.keys(l.route.methods)).sort();
+      assert.deepEqual(Object.keys(spec.paths[p]).sort(), methods);
+      for (const op of Object.values(spec.paths[p])) assert.ok(op.operationId && op.summary && op.responses);
+      continue;
+    }
     assert.deepEqual(Object.keys(spec.paths[p]), ['get'], `${p}: в /v1 только GET`);
     const op = spec.paths[p].get;
     assert.ok(op.operationId && op.summary, `${p}: нужны operationId и summary`);
@@ -163,7 +175,7 @@ test('каждая ручка /v1 есть в openapi.yaml и наоборот',
     // Данные игроков — только по ключу: в описании это security, в коде — 401 без ключа (проверка ниже)
     assert.equal(!!op.security, p.startsWith('/v1/players/') || p === '/v1/compare', `${p}: ключ нужен ровно для ручек игроков`);
   }
-  const ids = inSpec.map(p => spec.paths[p].get.operationId);
+  const ids = inSpec.flatMap(p => Object.values(spec.paths[p]).map(op => op.operationId));
   assert.equal(new Set(ids).size, ids.length, 'operationId повторяется');
 });
 

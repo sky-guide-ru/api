@@ -43,7 +43,7 @@ export function sameDiscord(hypixelValue, user) {
   const name = String(user?.username || '').toLowerCase();
   if (!v || !name) return false;
   const d = String(user.discriminator || '0');
-  return v === name || (d !== '0' && v === `${name}#${d}`);
+  return d === '0' ? v === name : v === `${name}#${d}`;
 }
 
 /**

@@ -46,6 +46,109 @@ tags:
     description: Только собственным клиентам Sky Guide — ключ `X-API-Key` с отметкой «данные игроков».
 
 paths:
+  /v1/account/discord/start:
+    get:
+      operationId: startDiscordSignIn
+      summary: Browser sign-in through Discord (identify only)
+      description: Creates a single-use state bound to an HttpOnly cookie. No API key is used.
+      responses:
+        '303': {description: Redirect to Discord authorization}
+        '429': {description: Too many attempts}
+        '503': {description: Sign-in is not configured}
+  /v1/account/discord/callback:
+    get:
+      operationId: finishDiscordSignIn
+      summary: OAuth callback; user tokens are revoked and never stored
+      responses:
+        '303': {description: Continue to Minecraft verification or the site}
+        '400': {description: Expired state or cancelled sign-in}
+        '502': {description: Discord unavailable}
+  /v1/account/discord/verify:
+    get:
+      operationId: getMinecraftVerification
+      summary: Minecraft username form for the pending Discord identity
+      responses:
+        '200': {description: Verification form (HTML)}
+    post:
+      operationId: verifyMinecraftIdentity
+      summary: Compare Hypixel socialMedia.links.DISCORD with the OAuth username
+      description: Requires the pending HttpOnly cookie and matching form nonce. Does not grant password-account roles.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [nick, nonce]
+              properties:
+                nick: {type: string, pattern: '^[A-Za-z0-9_]{1,16}$'}
+                nonce: {type: string}
+      responses:
+        '303': {description: Signed in with an HttpOnly session cookie}
+        '400': {description: Invalid or expired request}
+        '409': {description: Discord mismatch or conflicting binding}
+        '429': {description: Too many attempts}
+        '503': {description: Hypixel unavailable}
+  /v1/account/preferences:
+    get:
+      operationId: getOwnPreferences
+      summary: Read marks, favorites and settings for the authenticated UUID
+      description: Browser password or Discord session required. UUID cannot be selected by the caller. Values are not translated.
+      responses:
+        '200': {description: Document with revision and entries}
+        '401': {description: Sign-in required}
+        '503': {description: Identity lookup unavailable}
+    put:
+      operationId: updateOwnPreferences
+      summary: Import missing fields or update with an expected revision
+      description: JSON and same-origin request required. Existing entries (including removal tombstones) win during import. Profile keys include the SkyBlock profile ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entries]
+              properties:
+                revision: {type: integer, minimum: 0}
+                importing: {type: boolean, default: false}
+                legacyProfile: {type: string, pattern: '^[a-f0-9]{32}$', description: First claim only; assigns legacy UUID-only soul marks to one profile}
+                entries: {type: object, additionalProperties: true, maxProperties: 5000}
+      responses:
+        '200': {description: Updated document}
+        '400': {description: Invalid or oversized data}
+        '401': {description: Sign-in required}
+        '403': {description: Cross-origin write rejected}
+        '409': {description: Revision conflict; current document returned}
+        '413': {description: Request body exceeds the limit}
+        '429': {description: Too many writes}
+  /v1/account/discord/settings:
+    get:
+      operationId: getDiscordSignInSettings
+      summary: Owner settings; only client ID, redirect URL and secret-present flag
+      responses:
+        '200': {description: Safe configuration summary}
+        '401': {description: Sign-in required}
+        '403': {description: Administrator required}
+    put:
+      operationId: saveDiscordSignInSettings
+      summary: Save OAuth application ID and client secret from the owner page
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId]
+              properties:
+                clientId: {type: string, pattern: '^[0-9]{16,22}$'}
+                secret: {type: string, maxLength: 256, writeOnly: true}
+      responses:
+        '200': {description: Saved; secret is never returned}
+        '400': {description: Invalid configuration}
+        '401': {description: Sign-in required}
+        '403': {description: Administrator and same-origin request required}
+        '500': {description: Configuration could not be persisted}
   /v1/version:
     get:
       tags: [Справка]

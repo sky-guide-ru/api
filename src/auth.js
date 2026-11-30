@@ -53,6 +53,7 @@ function loadSecret(env, dataDir) {
  * @param {{ dataDir?: string|null, users?: ReturnType<typeof createUserStore>, clock?: () => number }} [o]
  */
 export function createAuth(env = process.env, o = {}) {
+  let publicAccounts = null;
   const dataDir = o.dataDir ?? null;
   const clock = o.clock || (() => Date.now());
   const apiKeys = o.apiKeys || null; // ключи /v1 для своих бота и мода (src/v1/keys.js): выдаёт владелец на /account
@@ -122,7 +123,7 @@ export function createAuth(env = process.env, o = {}) {
     return p.join('; ');
   }
   // l: 1 — вход с самого ПК без пароля: в интерфейсе «Выйти» там ничего не делает, поэтому его прячем
-const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(local ? { l: 1 } : {}) }));
+const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(u.publicAccount ? { u: u.uuid, d: 1 } : {}), ...(local ? { l: 1 } : {}) }));
   function loginCookies(req, u) {
     return [cookieParts(req, COOKIE, makeToken(u)), cookieParts(req, ME_COOKIE, meValue(u), { httpOnly: false })];
   }
@@ -132,12 +133,14 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
   function whoIs(req) {
     const t = userFromToken(readCookie(req));
     if (t) return t;
+    const external = publicAccounts?.identity(req);
+    if (external) return { u: external };
     if (isLocal(req) && (localBypass || !enabled())) return { u: users.get(users.ownerName()), local: true };
     return null;
   }
   const view = (w) => {
     const u = w.u;
-    return { name: u.name, role: u.role, admin: u.role === 'admin', viewer: u.role === 'viewer', owner: users.isOwner(u.name), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
+    return { name: u.name, role: u.role, admin: u.role === 'admin', viewer: u.role === 'viewer', owner: !u.publicAccount && users.isOwner(u.name), ...(u.publicAccount ? { uuid: u.uuid, publicAccount: true } : {}), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
   };
 
   function tooMany(map, k, max, now) { const f = map.get(k); return f && f.n >= max && f.until > now ? f : null; }
@@ -160,7 +163,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
   router.get('/login', (req, res) => {
     const w = whoIs(req);
     // С самого ПК без паролей вход не нужен: после «Выйти» не пугаем страницей «Доступ закрыт»
-    if (!enabled()) return w?.local ? res.redirect(303, safeNext(req.query.next)) : res.status(403).type('html').send(loginPage({ blocked: true }));
+    if (!enabled() && !publicAccounts?.enabled()) return w?.local ? res.redirect(303, safeNext(req.query.next)) : res.status(403).type('html').send(loginPage({ blocked: true }));
     // Уже вошли (общий компьютер, закладка на /login): показываем, под кем, и даём войти под другим ником
     if (w && !w.local) return res.type('html').send(signedInPage(w.u, safeNext(req.query.next)));
     // Ошибка входа приходит сюда редиректом (POST → 303 → GET): «Назад» и «Обновить» не просят повторно отправить форму
@@ -170,7 +173,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     const error = e === 'bad' || e === 'nopass' ? 'Неверный ник или пароль'
       : e === 'nick' ? 'Ник пишется латиницей, как в Minecraft: буквы A–Z, цифры и _'
       : e === 'wait' ? tx`Слишком много попыток. Подожди ${Math.min(15, Math.max(1, Number(req.query.m) || 15))} мин.` : '';
-    res.status(error ? (e === 'wait' ? 429 : 401) : 200).type('html').send(loginPage({ next: safeNext(req.query.next), name, error, local: !!w?.local, guest: publicView }));
+    res.status(error ? (e === 'wait' ? 429 : 401) : 200).type('html').send(loginPage({ next: safeNext(req.query.next), name, error, local: !!w?.local, guest: publicView, discord: publicAccounts?.loginLink(req) }));
   });
   const loginAgain = (res, { next, name, e, m }) => {
     const q = new URLSearchParams({ e });
@@ -206,6 +209,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
       return loginAgain(res, { next, name: shown, e: !validNick(name) ? 'nick' : 'bad' });
     }
     ipFails.delete(ip); nameFails.delete(name.toLowerCase());
+    publicAccounts?.logout(req, res);
     users.touchLogin(u.name);
     console.log(`[вход] ${u.name} вошёл`); // адрес посетителя в журналы не пишем
     res.set('Set-Cookie', loginCookies(req, u)).redirect(303, u.mustChange ? `/account?must=1${next !== '/' ? `&next=${encodeURIComponent(next)}` : ''}` : next);
@@ -222,7 +226,8 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
   });
   router.post('/logout', form, (req, res) => {
     if (crossSite(req)) return res.redirect(303, '/');
-    res.set('Set-Cookie', clearCookies(req)).redirect(303, '/login');
+    publicAccounts?.logout(req, res);
+    res.append('Set-Cookie', clearCookies(req)).redirect(303, '/login');
   });
 
   // Что гостю можно без входа: чтение страниц и /api, кроме советчика и аккаунта; из POST — только иконки, «Обновить», отзыв и ответ на опрос
@@ -255,6 +260,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
       return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
     }
     req.sbUser = view(w);
+    if (req.sbUser.publicAccount && req.path.toLowerCase().startsWith('/account')) return res.redirect(303, '/');
     // Старая cookie владельца или устаревшая подпись интерфейса — выдаём новые без повторного входа
     const set = [];
     if (w.legacy || (w.exp && w.exp - clock() < DAYS * 86400_000 - RENEW_AFTER)) set.push(...loginCookies(req, w.u));
@@ -412,18 +418,20 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
 
   return {
     router, users, events,
+    setPublicAccounts(provider) { publicAccounts = provider; },
+    identity: req => { const w = whoIs(req); return w ? view(w) : null; },
     /** Откуда брать названия профилей игрока для проверки на /account */
     setProfileLookup(fn) { profileLookup = fn; },
     get enabled() { return enabled(); },
     publicView, clientIp,
     /** Запрос от владельца сайта (вошёл или открыл с самого ПК) — для служебных подсказок на открытых страницах */
-    isOwnerRequest: req => { const w = whoIs(req); return !!w && users.isOwner(w.u.name); },
+    isOwnerRequest: req => { const w = whoIs(req); return !!w && !w.u.publicAccount && users.isOwner(w.u.name); },
     /** Только для владельца/админа: middleware для опасных /api-маршрутов */
     requireAdmin: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin) ? next() : res.status(403).json({ error: 'Это может только владелец сайта' })),
     /** Владелец или друг с ролью «просмотр сервера»: только чтение страницы «Сервер» */
     requireServerView: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin || req.sbUser.viewer) ? next() : res.status(403).json({ error: 'Это может только владелец сайта' })),
     /** Советчик (ИИ) — не для роли «просмотр сервера» */
-    noViewer: (req, res, next) => (req.sbUser?.viewer ? res.status(403).json({ error: 'Советчик недоступен для этого аккаунта' }) : next()),
+    noViewer: (req, res, next) => (req.sbUser?.viewer || req.sbUser?.publicAccount ? res.status(403).json({ error: 'Советчик недоступен для этого аккаунта' }) : next()),
     /** Только для вошедших (гостю — 401 с адресом входа) */
     requireUser: (req, res, next) => (req.sbGuest ? res.status(401).json({ error: 'Нужен вход', login: '/login' }) : next()),
     _test: { makeToken, userFromToken, isLocal },
@@ -494,12 +502,13 @@ n.addEventListener('invalid',()=>n.setCustomValidity(why(n.value)));
 f.addEventListener('submit',()=>{n.value=n.value.trim();const b=f.querySelector('button[type=submit]');setTimeout(()=>{b.disabled=true;b.textContent='Вхожу…'},0)});
 addEventListener('pageshow',()=>{const b=f.querySelector('button[type=submit]');b.disabled=false;b.textContent='Войти'});`;
 
-function loginPage({ next = '/', error = '', blocked = false, name = '', local = false, guest = false }) {
+function loginPage({ next = '/', error = '', blocked = false, name = '', local = false, guest = false, discord = '' }) {
   if (blocked) {
     return shell('Доступ закрыт', `<h1>Доступ закрыт</h1><p>Сайт открыт из интернета, но ни одного пароля ещё нет.<br>Открой <code>http://localhost:3000/account</code> на самом ПК и задай пароль владельца (или впиши <code>SITE_PASSWORD=...</code> в <code>.env</code> и перезапусти сервер).</p>`);
   }
   return shell('Вход', tx`
     <div class="who"><img id="av" src="${head(name || 'MHF_Steve')}" alt=""><div><h1>SkyBlock Трекер</h1><div class="muted">Вход на сайт</div></div></div>
+    ${discord ? tx`<p><a class="btn" href="${esc(discord)}">Войти через Discord</a></p><p>После входа отметки из этого браузера перенесутся в аккаунт.</p><h2>Вход по паролю</h2>` : ''}
     <form method="post" action="/login">
       <input type="hidden" name="next" value="${esc(next)}">
       <label for="name">Ник в Minecraft</label>
