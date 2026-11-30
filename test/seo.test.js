@@ -123,3 +123,34 @@ test('новости на /en/ переводятся по исходной ст
   assert.ok(articles.length > 0);
   assert.doesNotMatch(articles, /[А-Яа-яЁё]{4,}/);
 });
+
+test('all sitemap routes resolve in both languages with reciprocal canonical/hreflang and localized JSON-LD', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seo-locales-'));
+  const file = path.join(dir, 'index.html');
+  fs.writeFileSync(file, '<html lang="ru"><head><title>x</title></head><body><div id="root"></div></body></html>');
+  try {
+    const sitemap = seo.sitemap(O);
+    const locations = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1].replaceAll('&amp;', '&'));
+    assert.equal(new Set(locations).size, locations.length);
+    for (const { path: bare } of seo.urls()) {
+      const english = bare === '/' ? '/en/' : `/en${bare}`;
+      for (const [lang, urlPath] of [['ru', bare], ['en', english]]) {
+        const page = seo.pageFor(bare, lang);
+        assert.ok(page, `${lang} ${bare}`);
+        assert.ok(locations.includes(O + urlPath), `${urlPath} is in sitemap`);
+        const html = renderIndexHtml(file, {}, { seo: page, origin: O, lang, jsonld: jsonldScript });
+        assert.ok(html.includes(`rel="canonical" href="${O}${urlPath}"`), urlPath);
+        assert.ok(html.includes(`hreflang="ru" href="${O}${bare}"`), urlPath);
+        assert.ok(html.includes(`hreflang="en" href="${O}${english}"`), urlPath);
+        assert.doesNotMatch(html, /noindex/);
+        const graph = JSON.parse(/<script type="application\/ld\+json">(.+?)<\/script>/.exec(html)[1])['@graph'];
+        assert.equal(graph[0].inLanguage, lang, bare);
+        assert.equal(graph[0].url, O + urlPath, bare);
+        if (lang === 'en') {
+          for (const match of page.body.matchAll(/href="(\/[^\"]*)"/g)) assert.match(match[1], /^\/en\//, bare);
+          for (const crumb of graph.filter(g => g['@type'] === 'BreadcrumbList').flatMap(g => g.itemListElement)) assert.ok(crumb.item.startsWith(O + '/en/'), bare);
+        }
+      }
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

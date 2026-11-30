@@ -53,7 +53,7 @@ export function createSeo(deps) {
   const crumbs = list => ({ '@type': 'BreadcrumbList', itemListElement: list.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: path })) });
 
   /** Страница по адресу → { path, page, sub?, item?, title, description, body, jsonld, ogType } или null. */
-  function pageFor(pathname, lang = 'ru') {
+  function basePageFor(pathname, lang = 'ru') {
     let p;
     try { p = decodeURIComponent(String(pathname || '/')).replace(/\/+$/, '') || '/'; } catch { return null; }
     if (p === '/') {
@@ -106,6 +106,21 @@ export function createSeo(deps) {
       };
     }
     return null;
+  }
+
+  // /en/ is a separate canonical document: its links and structured data must stay in English.
+  function pageFor(pathname, lang = 'ru') {
+    const page = basePageFor(pathname, lang);
+    if (!page || lang !== 'en') return page;
+    const localized = value => typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
+      ? (value === '/' ? '/en/' : `/en${value}`) : value;
+    const walk = value => Array.isArray(value) ? value.map(walk)
+      : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, v]) =>
+        [key, key === 'inLanguage' ? 'en' : key === 'url' || key === 'item' ? localized(v) : walk(v)])) : value;
+    return { ...page,
+      body: page.body.replace(/href="(\/(?!\/)[^"]*)"/g, (_, href) => `href="${localized(href)}"`),
+      jsonld: walk(page.jsonld),
+    };
   }
 
   function urls() {
