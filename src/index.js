@@ -429,17 +429,17 @@ bus.on('profile', recordOwner); bus.on('prices', recordOwner);
 bus.on('profile', () => warmEnAnalysis()); bus.on('prices', () => warmEnAnalysis());
 const players = createPlayers({ owner: () => state, ownerName: () => config.player, maxViews: 60, diskCache: createDiskCache({ dir: path.join(config.dataDir, 'hypixel-cache') }), rankFor, guildFor: guildForBoard, bingoFor: bingoRawFor, bingoEvent, statusFor, historyFiles, keepHistory: name => !!auth.users.get(name), onUpdate: v => board.record(v) });
 auth.setProfileLookup(name => players.profileNames(name)); // проверка профиля друга на /account
-// Гость без входа может открыть не больше 30 разных ников за 10 минут с одного IP — чтобы перебор ников не съел лимит Hypixel
+// Гость и обычный Discord-аккаунт делят один лимит разных профилей на IP за 10 минут. Парольные роли работают как раньше.
 const guestLimiter = createGuestLimiter({ max: Number(process.env.GUEST_PLAYERS_PER_10MIN) || 30 });
 app.use('/api', (req, res, next) => {
   const u = req.sbUser;
   let want = readViewRequest(req);
-  if (req.sbGuest && want && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
-    return res.status(429).json({ status: 'error', error: 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' });
-  }
   const normalizeUuidForView = uuid => String(uuid || '').replace(/-/g, '').toLowerCase();
   const home = u && (u.publicAccount || !auth.users.isOwner(u.name)) ? { player: u.name, profile: u.profile || '' } : null;
   if (!want && home) want = home;
+  if ((req.sbGuest || u?.publicAccount) && want && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
+    return res.status(429).json({ status: 'error', error: u?.publicAccount ? 'Слишком много попыток. Попробуйте позже.' : 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' });
+  }
   // Игрок попросил скрыть профиль (HIDDEN_PLAYERS): посторонним не показываем, сам игрок и владелец видят
   if (want && String(want.player || '').toLowerCase() !== String(u?.name || '').toLowerCase() && !u?.admin && hiddenPlayers().has(String(want.player || '').toLowerCase())) {
     return res.status(404).json({ status: 'error', error: 'Игрок попросил не показывать его профиль на этом сайте', errorCode: 'HIDDEN' });
@@ -642,8 +642,8 @@ app.get('/api/compare', async (req, res) => {
     if (!req.sbUser?.admin && want.player.toLowerCase() !== String(req.sbUser?.name || '').toLowerCase() && hiddenPlayers().has(want.player.toLowerCase())) {
       return { query: want, error: 'Игрок попросил не показывать его профиль на этом сайте', errorCode: 'HIDDEN' };
     }
-    if (req.sbGuest && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
-      return { query: want, error: 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' };
+    if ((req.sbGuest || req.sbUser?.publicAccount) && !players.isOwner(want) && !guestLimiter.allow(auth.clientIp(req), `${want.player}/${want.profile}`.toLowerCase())) {
+      return { query: want, error: req.sbUser?.publicAccount ? 'Слишком много попыток. Попробуйте позже.' : 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' };
     }
     try {
       const v = players.isOwner(want) ? { ...state } : await players.get(want);
@@ -733,7 +733,7 @@ app.get('/api/stream', (req, res) => {
   const onLive = d => send('live', d);
   send('hello', { build: buildId() });
   bus.on('profile', onProfile); bus.on('prices', onPrices);
-  if (!req.sbGuest) bus.on('live', onLive); // события советчика — про профиль владельца, гостю они не нужны
+  if (!req.sbGuest && !req.sbUser?.publicAccount) bus.on('live', onLive); // события советчика недоступны гостям и обычным Discord-аккаунтам
   const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
   req.on('close', () => { streams.release(ip); bus.off('profile', onProfile); bus.off('prices', onPrices); bus.off('live', onLive); clearInterval(ping); });
 });

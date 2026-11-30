@@ -3,6 +3,9 @@
 Password accounts keep their existing session format and roles. Discord sign-in creates a separate `player` identity;
 matching a password account's Minecraft name never grants its role, owner pages, private history or AI access.
 Own-profile writes additionally compare the verified UUID with the actual viewed UUID (including recycled names).
+Discord accounts share the guest per-IP browsing quota, including implicit home views and comparison requests.
+They receive profile/price notifications from `/api/stream`, but never the owner advisor’s `live` events.
+Password accounts keep their existing browsing and event permissions.
 
 The owner enters Application ID and Client Secret in **Владельцу → Discord-бот**. The form shows the exact redirect URL
 to register in the bot application's OAuth2 Redirects. Configuration is persisted atomically with mode 0600 in
