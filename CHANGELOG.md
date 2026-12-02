@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core v0.2.126 — улучшения бура в Mining и справка по всем источникам Fairy Souls.
+- EN: core v0.2.126 — drill upgrades in Mining and guidance for every Fairy Soul source.
+
 - Pin core v0.2.120; Discord accounts share the guest profile-browsing quota and cannot receive owner advisor events over SSE.
 
 - Browser Discord sign-in uses identify, verified UUID bindings and sessions without storing OAuth tokens; owner-page OAuth settings and revisioned per-UUID/profile preference sync.
