@@ -1,5 +1,5 @@
 // Справочник предметов на сервере: раз в сутки сам скачивает Hypixel resources, NEU-REPO и SkyHanni-REPO,
-// пересобирает справочник и граф (core/catalog) и пишет отчёт о покрытии. Отчёт — на странице «Владельцу».
+// (и таблицы вики Hypixel SkyBlock — только факты) пересобирает справочник и граф (core/catalog) и пишет отчёт о покрытии. Отчёт — на странице «Владельцу».
 // Файлы: data/catalog/catalog.json.gz (текущий), catalog-prev.json.gz (прошлый, для «что изменилось»), history.json (последние сборки).
 // Если какой-то источник не ответил, прошлый справочник остаётся, а ошибка видна владельцу.
 import fs from 'node:fs';
@@ -15,6 +15,7 @@ const HISTORY = 30;
  *   fetch: { items: Function, skills: Function, collections: Function, election: Function, bingo: Function },
  *   neu: () => { items: Map, constants: object },
  *   loadSkyhanni: () => Promise<{ constants: object, islandGraphs: object }>,
+ *   loadWiki?: () => Promise<{ data?: object }>,
  *   build: Function, price?: Function, every?: number, clock?: () => number, log?: Function,
  * }} o
  */
@@ -44,10 +45,12 @@ export function createCatalogJob(o) {
         const neu = o.neu();
         if (!neu?.items?.size) throw new Error('база NEU ещё не загружена');
         const sh = await o.loadSkyhanni();
+        // вики — только факты (лут сундуков, добыча, требования островов); не ответила — собираем без неё
+        const wiki = o.loadWiki ? await o.loadWiki().catch(e => { console.warn('[справочник] вики:', e.message); return {}; }) : {};
         const next = o.build({
           hypixel: { items: items.items, lastUpdated: items.lastUpdated, skills, collections, election, bingo },
           neu: { items: neu.items, constants: neu.constants },
-          skyhanni: sh, prev: cat, now: clock(),
+          skyhanni: sh, wiki: wiki || {}, prev: cat, now: clock(),
         });
         if (dir) {
           fs.mkdirSync(dir, { recursive: true });

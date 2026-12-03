@@ -93,3 +93,13 @@ test('/v1/catalog и карточка с ценами', async () => {
     assert.equal((await fetch(`${base}/v1/catalog/items/NOPE`)).status, 404);
   } finally { srv.close(); }
 });
+
+test('таблицы вики идут в сборку справочника; вики не ответила — сборка без неё', async () => {
+  const wikiData = { catacombs_loot: [{ entry: 'Hyperion', json: JSON.stringify({ floor: '7', chest: 'Bedrock', average_chance_no_bonuses: '0.1%' }) }] };
+  const { job } = makeJob({ loadWiki: async () => ({ data: wikiData }) });
+  await job.run();
+  assert.ok(job.get().items.HYPERION.sources.includes('dungeon_chest:HYPERION'), 'лут сундука из вики');
+  const { job: broken } = makeJob({ loadWiki: async () => { throw new Error('вики 503'); } });
+  await broken.run();
+  assert.ok(broken.get().items.HYPERION, 'без вики справочник всё равно собран');
+});
