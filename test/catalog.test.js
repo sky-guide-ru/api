@@ -1,0 +1,95 @@
+// Справочник на сервере: сборка по расписанию, сохранение, ошибки источников, отчёт владельцу, ручки /v1/catalog.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
+import { createCatalogJob, mountCatalogRoutes } from '../src/catalog.js';
+import { createV1 } from '../src/v1/index.js';
+import { createKeyStore } from '../src/v1/keys.js';
+
+const hyItems = { lastUpdated: 1, items: [{ id: 'HYPERION', name: 'Hyperion', tier: 'LEGENDARY', category: 'SWORD', stats: { DAMAGE: 260 } }, { id: 'ENCHANTED_DIAMOND', name: 'Enchanted Diamond', tier: 'UNCOMMON' }] };
+const neu = { items: new Map([['HYPERION', { id: 'HYPERION', name: 'Hyperion', lore: [], recipes: [], recipe: { A1: 'ENCHANTED_DIAMOND:8' } }]]), constants: {} };
+const fetchOk = { items: async () => hyItems, skills: async () => ({ skills: {} }), collections: async () => ({ collections: {} }), election: async () => null, bingo: async () => null };
+
+function makeJob(over = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-cat-'));
+  let now = Date.UTC(2026, 11, 3);
+  const job = createCatalogJob({ dataDir: dir, fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({ constants: {}, islandGraphs: {} }), build: buildCatalog, clock: () => now, log: () => {}, ...over });
+  return { job, dir, tick: ms => { now += ms; } };
+}
+
+test('первая сборка сразу, следующая — через сутки; файл переживает перезапуск', async () => {
+  const { job, dir, tick } = makeJob();
+  assert.equal(job.due(), true);
+  await job.tick();
+  assert.equal(job.item('HYPERION').stats.damage, 260);
+  assert.ok(fs.existsSync(path.join(dir, 'catalog', 'catalog.json.gz')));
+  assert.equal(job.due(), false);
+  tick(23 * 3600_000); assert.equal(job.due(), false);
+  tick(3600_000); assert.equal(job.due(), true);
+  await job.run();
+  assert.ok(fs.existsSync(path.join(dir, 'catalog', 'catalog-prev.json.gz')));
+  assert.equal(job.status().history.length, 2);
+  assert.equal(job.report().diff.addedCount, 0, 'вторая сборка сравнивается с первой');
+  const again = createCatalogJob({ dataDir: dir, fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  assert.equal(again.meta().version, job.meta().version);
+  assert.equal(again.status().history.length, 2);
+});
+
+test('источник не ответил — прошлый справочник остаётся, ошибка видна, повтор не чаще раза в час', async () => {
+  const { job, tick } = makeJob();
+  await job.run();
+  const v = job.meta().version;
+  let fail = true;
+  const broken = createCatalogJob({ dataDir: null, fetch: { ...fetchOk, items: async () => { if (fail) throw new Error('Hypixel 502'); return hyItems; } }, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  await assert.rejects(broken.run(), /502/);
+  assert.equal(broken.status().lastError.message, 'Hypixel 502');
+  assert.equal(broken.get(), null);
+  assert.equal(broken.due(), false, 'сразу после ошибки не долбим Hypixel');
+  assert.equal(job.meta().version, v);
+  fail = false; tick(0);
+  const noNeu = createCatalogJob({ dataDir: null, fetch: fetchOk, neu: () => ({ items: new Map() }), loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  await assert.rejects(noNeu.run(), /NEU/);
+});
+
+test('отчёт и пересборка — только владельцу', async () => {
+  const { job } = makeJob();
+  await job.run();
+  const app = express();
+  let admin = false;
+  mountCatalogRoutes(app, { job, requireAdmin: (req, res, next) => (admin ? next() : res.status(403).end()) });
+  const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/api/admin/catalog`)).status, 403);
+    admin = true;
+    const r = await (await fetch(`${base}/api/admin/catalog`)).json();
+    assert.equal(r.report.totals.items, 2);
+    assert.ok(r.version && r.history.length === 1);
+    const p = await fetch(`${base}/api/admin/catalog/rebuild`, { method: 'POST' });
+    assert.equal(p.status, 202);
+  } finally { srv.close(); }
+});
+
+test('/v1/catalog и карточка с ценами', async () => {
+  const { job } = makeJob();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-cat-v1-'));
+  const d = {
+    keys: createKeyStore({ dataDir: dir }), clientIp: () => '127.0.0.1', open: () => true, openPerMin: 1000,
+    catalog: { meta: () => job.meta(), item: id => { const c = job.item(id); return c ? { ...c, price: priceCard(c.id, job.get(), { info: () => null }) } : null; } },
+  };
+  const app = express(); app.use('/v1', createV1(d));
+  const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/v1/catalog`)).status, 503, 'пока не собран — 503');
+    await job.run();
+    const m = await fetch(`${base}/v1/catalog`);
+    assert.equal(m.headers.get('etag'), `"${job.meta().version}"`);
+    const c = await (await fetch(`${base}/v1/catalog/items/HYPERION`)).json();
+    assert.deepEqual(c.sources, ['craft:HYPERION']);
+    assert.equal(c.price.craft, null, 'без цен на рынке себестоимость не считается');
+    assert.equal((await fetch(`${base}/v1/catalog/items/NOPE`)).status, 404);
+  } finally { srv.close(); }
+});

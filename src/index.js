@@ -32,7 +32,9 @@ import { mountObtainRoutes } from './routes/obtain.js';
 import { mountWealthRoutes, wealthViews } from './routes/wealth.js';
 import { createPlayerAuctions } from '@sky-guide/core/player-auctions.js';
 import * as moneyMod from '@sky-guide/core/analysis/money.js';
-import { getItemsResource, getCollectionsResource } from '@sky-guide/core/hypixel.js';
+import { getItemsResource, getCollectionsResource, getSkillsResource, getElection, getBingoResource } from '@sky-guide/core/hypixel.js';
+import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
+import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
 import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerRefreshDue } from '@sky-guide/core/state.js';
@@ -107,6 +109,7 @@ import { createFeedback, mountFeedbackRoutes } from './feedback.js';
 import { langMiddleware, isEn, inLang, translateDeep, getTranslator, preferredLang } from '@sky-guide/core/i18n/lang.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
 import { createV1 } from './v1/index.js';
+import { createCatalogJob, mountCatalogRoutes } from './catalog.js';
 import { createKeyStore } from './v1/keys.js';
 import { missingAccessories, accessoriesView, networthView } from './v1/players.js';
 import { mountDocs } from './v1/docs.js';
@@ -268,6 +271,10 @@ const GUEST = { member: { guest: true, inv: {} }, analysis: {} };
 const V1_PARTS = { gear: 'gear', progress: 'extras', pets: 'petScore', map: 'map' };
 app.use('/v1', createV1({
   keys: apiKeys, clientIp: req => auth.clientIp(req), open: () => auth.publicView, openPerMin: Number(process.env.V1_PER_MIN) || 120,
+  catalog: {
+    meta: () => catalogJob.meta(),
+    item: id => { const c = catalogJob.get(); const card = catalogJob.item(id); return card ? { ...card, price: priceCard(card.id, c, { info: priceInfo }) } : null; },
+  },
   items: {
     card: (id, o) => itemCard(id, o),
     obtain: id => obtainGuide(id, { neu, prices, getCollections: () => moneyMod.craftCollections }),
@@ -625,6 +632,12 @@ app.get('/api/inventory', async (req, res) => {
 // «Сообщить об ошибке»: отправить может любой посетитель (и гость), список отзывов — только владельцу
 const feedback = createFeedback({ dataDir: config.dataDir });
 mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin });
+// Справочник предметов и граф (core/catalog): раз в сутки пересобирается сам, отчёт — «Владельцу» → «Справочник» (data/catalog/)
+const catalogJob = createCatalogJob({
+  dataDir: config.dataDir, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), build: buildCatalog,
+  fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
+});
+mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
 mountSurveyRoutes(app, { express, store: createSurveyStore(config.dataDir), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru') });
 // Опрос «Этапы прогресса» (/#/progress-survey): один раз на ник и браузер, итоги — только владельцу (data/progress-survey.json)
@@ -1137,7 +1150,9 @@ async function main() {
   loop(async () => { if (ownerRefreshDue()) await refreshProfile(); }, 20_000, 'профиль');
   loop(async () => { await refreshAuctions(); await reanalyzeForPrices(); bus.emit('prices'); }, config.auctionRefresh, 'аукцион');
   loop(async () => { await refreshEndedAuctions(); }, 60_000, 'продажи AH');
-  loop(refreshMayor, 5 * 60_000, 'мэр'); // и голоса выборов: снимок раз в 5 минут для тренда и шансов
+  loop(refreshMayor, 5 * 60_000, 'мэр');
+  // Справочник: проверка раз в 30 минут, сборка — когда прошли сутки (первая — через 3 минуты после старта, когда NEU уже загружен)
+  setTimeout(() => loop(async () => { await catalogJob.tick(); }, 30 * 60_000, 'справочник'), 3 * 60_000).unref?.(); // и голоса выборов: снимок раз в 5 минут для тренда и шансов
   // Рейтинг: ники владельца, друзей и скрытых → uuid (повтор каждые 10 минут, пока не получится для всех)
   { const tryBlocked = () => resolveBoardBlocked().then(ok => { if (!ok) setTimeout(tryBlocked, 10 * 60_000).unref?.(); }); tryBlocked(); }
   // Вики: раз в сутки проверить, не правили ли страницы, по которым сверены гайды (один лёгкий запрос к API fandom)
