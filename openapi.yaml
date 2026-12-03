@@ -261,6 +261,30 @@ paths:
         '429': { $ref: '#/components/responses/Rate' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/wiki/items/{id}:
+    get:
+      tags: [Предметы]
+      operationId: getWikiItem
+      summary: Страница вики предмета
+      description: |
+        Собрана из справочника: статы в порядке игровой подсказки, слоты гемов, способности (кнопка, описание на языке запроса, урон, мана,
+        рост урона от Intelligence: `damage × (1 + Intelligence/100 × scaling)`), требования, этап и ветка, «как получить» (`ways`: способы цепочками
+        шагов — дроп с группой мобов и шансом, как появляется или призывается моб, сундук данжа, крафт, Forge, NPC с островом, обмен, Kat),
+        звёзды Essence, во что улучшается и куда идёт, живая цена (`price`).
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Страница предмета
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WikiItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/search:
     get:
       tags: [Предметы]
@@ -1492,6 +1516,48 @@ components:
         attribution: { type: array, items: { type: string } }
         inputs: { type: object, additionalProperties: true }
         totals: { type: [object, 'null'], additionalProperties: true }
+    WikiItem:
+      type: object
+      required: [id, name, stats, abilities, requires, ways]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        rarity: { type: [string, 'null'] }
+        kind: { type: [string, 'null'] }
+        category: { type: [string, 'null'] }
+        stage: { type: [string, 'null'], description: 'novice | early | mid | late | endgame' }
+        branch: { type: array, items: { type: string } }
+        role: { type: array, items: { type: string } }
+        museum: { type: boolean }
+        soulbound: { type: [string, 'null'] }
+        tradeable: { type: boolean }
+        stats: { type: array, items: { type: object, properties: { key: { type: string }, name: { type: string }, value: { type: number } } } }
+        gems: { type: array, items: { type: object, additionalProperties: true } }
+        abilities:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              kind: { type: string }
+              button: { type: string, description: 'right | left | middle | sneak | jump | shoot | dig | passive | other' }
+              desc: { type: [string, 'null'] }
+              damage: { type: [number, 'null'] }
+              manaCost: { type: [number, 'null'] }
+              cooldown: { type: [number, 'null'] }
+              scalesWith: { type: [string, 'null'] }
+              scaling: { type: [number, 'null'] }
+        effects: { type: array, items: { type: string } }
+        requires: { type: array, items: { type: object, additionalProperties: true } }
+        ways: { type: array, items: { type: object, additionalProperties: true }, description: 'Способы получения: kind (drop, dungeon_chest, craft, forge, npc_shop, trade, kat, lore, event…), steps[] у дропа и сундуков' }
+        stars: { type: [object, 'null'], additionalProperties: true }
+        upgradesTo: { type: array, items: { type: object, additionalProperties: true } }
+        upgradesFrom: { type: array, items: { type: object, additionalProperties: true } }
+        usedIn: { type: array, items: { type: object, additionalProperties: true } }
+        usedInTotal: { type: integer }
+        npcSell: { type: [number, 'null'] }
+        price: { type: [object, 'null'], additionalProperties: true }
+        lore: { type: [array, 'null'], items: { type: string } }
     CatalogItem:
       type: object
       required: [id, sources]

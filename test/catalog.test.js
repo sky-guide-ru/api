@@ -7,6 +7,7 @@ import path from 'node:path';
 import express from 'express';
 import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
 import { createCatalogJob, mountCatalogRoutes } from '../src/catalog.js';
+import { itemPage } from '@sky-guide/core/wiki/index.js';
 import { createV1 } from '../src/v1/index.js';
 import { createKeyStore } from '../src/v1/keys.js';
 
@@ -79,6 +80,7 @@ test('/v1/catalog и карточка с ценами', async () => {
   const d = {
     keys: createKeyStore({ dataDir: dir }), clientIp: () => '127.0.0.1', open: () => true, openPerMin: 1000,
     catalog: { meta: () => job.meta(), item: id => { const c = job.item(id); return c ? { ...c, price: priceCard(c.id, job.get(), { info: () => null }) } : null; } },
+    wiki: { item: id => { const c = job.item(id); return c ? itemPage(c.id, job.get(), {}) : null; } },
   };
   const app = express(); app.use('/v1', createV1(d));
   const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
@@ -91,5 +93,9 @@ test('/v1/catalog и карточка с ценами', async () => {
     assert.deepEqual(c.sources, ['craft:HYPERION']);
     assert.equal(c.price.craft, null, 'без цен на рынке себестоимость не считается');
     assert.equal((await fetch(`${base}/v1/catalog/items/NOPE`)).status, 404);
+    const w = await (await fetch(`${base}/v1/wiki/items/HYPERION`)).json();
+    assert.equal(w.id, 'HYPERION');
+    assert.ok(Array.isArray(w.ways) && w.ways[0].kind === 'craft', 'страница вики: способ — крафт');
+    assert.equal((await fetch(`${base}/v1/wiki/items/NOPE`)).status, 404);
   } finally { srv.close(); }
 });
