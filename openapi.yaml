@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Sky Guide API
-  version: 1.8.0
+  version: 1.9.0
   summary: Предметы, рынок и расчёты по Hypixel SkyBlock на русском и английском
   description: |
     Открытый API сайта [sky-guide.ru](https://sky-guide.ru). Все ответы — расчёты и переводы Sky Guide,
@@ -219,6 +219,47 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Rate' }
+
+  /v1/catalog:
+    get:
+      tags: [Предметы]
+      operationId: getCatalog
+      summary: Справочник предметов — версия и размер
+      description: |
+        Единый справочник предметов и граф связей (Hypixel resources + NEU-REPO + SkyHanni-REPO). Пересобирается раз в сутки.
+        ETag — версия справочника. Данные NEU-REPO и SkyHanni-REPO — по лицензии MIT, см. `attribution`.
+      parameters:
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Версия и итоги сборки
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogMeta' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/catalog/items/{id}:
+    get:
+      tags: [Предметы]
+      operationId: getCatalogItem
+      summary: Карточка справочника с живыми ценами
+      description: |
+        Статы и статы по редкости, этап (`gameStage`), требования с типами и узлами графа, слоты гемов, звёзды, источники (крафт, кузница, NPC,
+        дроп, Kat, улов рыбалки), Ironman и «не продавать». `price` — живые цены: рынок, тренд, NPC, себестоимость крафта, цена звёзд и слотов.
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Карточка
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CatalogItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /v1/search:
     get:
@@ -1441,6 +1482,34 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   schemas:
+    CatalogMeta:
+      type: object
+      required: [version, builtAt, schema]
+      properties:
+        version: { type: string }
+        builtAt: { type: integer, description: Время сборки (мс) }
+        schema: { type: integer }
+        attribution: { type: array, items: { type: string } }
+        inputs: { type: object, additionalProperties: true }
+        totals: { type: [object, 'null'], additionalProperties: true }
+    CatalogItem:
+      type: object
+      required: [id, sources]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        rarity: { type: string }
+        category: { type: string }
+        slot: { type: [string, 'null'] }
+        kind: { type: string }
+        stats: { type: object, additionalProperties: { type: number } }
+        gameStage: { type: string }
+        requires: { type: array, items: { type: object, additionalProperties: true } }
+        sources: { type: array, items: { type: string } }
+        ironman: { type: boolean }
+        noSell: { type: [string, 'null'] }
+        price: { type: [object, 'null'], additionalProperties: true }
+      additionalProperties: true
     Error:
       type: object
       required: [error, code]

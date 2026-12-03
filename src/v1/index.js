@@ -10,7 +10,7 @@
 import express from 'express';
 import { createRateLimiter } from '../lib/guard.js';
 
-export const V1_VERSION = '1.8.0';
+export const V1_VERSION = '1.9.0';
 const FLIPS = ['bazaar', 'craft', 'forge', 'npc', 'snipes'];
 // Разделы игрока — те же расчёты, что страницы сайта
 export const SECTIONS = ['gear', 'progress', 'pets', 'map', 'collections', 'minions', 'museum', 'sacks', 'essence', 'my-items', 'bank', 'bits', 'maxwell', 'guides'];
@@ -119,6 +119,19 @@ export function createV1(d) {
   r.get('/items/:id', open, wrap(async (req, res) => {
     const id = itemId(req, res); if (!id) return;
     const card = await d.items.card(id, { lvl: int(req.query.lvl, 100, 1, 200) });
+    if (!card) return fail(res, 404, 'NOT_FOUND', 'Предмет не найден');
+    cache(res, 60); res.json(card);
+  }));
+  // Справочник предметов (core/catalog): версия и карточка с живыми ценами. Пересобирается раз в сутки
+  r.get('/catalog', open, (req, res) => {
+    const m = d.catalog?.meta();
+    if (!m) return fail(res, 503, 'NOT_READY', 'Справочник ещё собирается');
+    res.set('ETag', `"${m.version}"`); cache(res, 300); res.json(m);
+  });
+  r.get('/catalog/items/:id', open, wrap(async (req, res) => {
+    const id = itemId(req, res); if (!id) return;
+    if (!d.catalog?.meta()) return fail(res, 503, 'NOT_READY', 'Справочник ещё собирается');
+    const card = d.catalog.item(id);
     if (!card) return fail(res, 404, 'NOT_FOUND', 'Предмет не найден');
     cache(res, 60); res.json(card);
   }));

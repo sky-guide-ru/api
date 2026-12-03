@@ -65,6 +65,7 @@
 
 ## /api/admin
 
+- `GET /api/admin/catalog`
 - `GET /api/admin/discord`
 - `GET /api/admin/feedback`
 - `GET /api/admin/feedback/:id/shot`
@@ -74,6 +75,7 @@
 - `GET /api/admin/monitor`
 - `GET /api/admin/monitor/day/:day`
 - `GET /api/admin/status`
+- `POST /api/admin/catalog/rebuild`
 - `POST /api/admin/discord/feature/:id/channel`
 - `POST /api/admin/discord/feature/:id/roles`
 - `POST /api/admin/discord/test`
@@ -172,6 +174,8 @@
 - `GET /v1/auctions`
 - `GET /v1/bazaar`
 - `GET /v1/calendar`
+- `GET /v1/catalog`
+- `GET /v1/catalog/items/:id`
 - `GET /v1/compare`
 - `GET /v1/election`
 - `GET /v1/flips/:kind`
