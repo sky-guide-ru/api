@@ -36,6 +36,7 @@ import { getItemsResource, getCollectionsResource, getSkillsResource, getElectio
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
 import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
+import { itemPage, abilityTextFromLore } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
 import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerRefreshDue } from '@sky-guide/core/state.js';
@@ -275,6 +276,16 @@ app.use('/v1', createV1({
   catalog: {
     meta: () => catalogJob.meta(),
     item: id => { const c = catalogJob.get(); const card = catalogJob.item(id); return card ? { ...card, price: priceCard(card.id, c, { info: priceInfo }) } : null; },
+  },
+  // Вики на справочнике (core/wiki): страница предмета — статы, способности, требования, как получить, улучшения, живая цена
+  wiki: {
+    item: id => {
+      const c = catalogJob.get(); const card = c && catalogJob.item(id);
+      if (!card) return null;
+      const en = isEn();
+      const lore = (en ? getLoreEn(card.id) : getLoreRu(card.id)) || null;
+      return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
+    },
   },
   items: {
     card: (id, o) => itemCard(id, o),

@@ -222,6 +222,7 @@
 - `GET /v1/search`
 - `GET /v1/status`
 - `GET /v1/version`
+- `GET /v1/wiki/items/:id`
 - `POST /v1/account/discord/verify`
 - `PUT /v1/account/discord/settings`
 - `PUT /v1/account/preferences`
