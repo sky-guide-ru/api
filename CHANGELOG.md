@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- RU: core v0.2.126 — улучшения бура в Mining и справка по всем источникам Fairy Souls.
-- EN: core v0.2.126 — drill upgrades in Mining and guidance for every Fairy Soul source.
+- RU: core v0.2.126 — улучшения бура в Mining и индивидуальные отметки для всех 289 Fairy Souls, включая 18 душ без постоянных координат.
+- EN: core v0.2.126 — drill upgrades in Mining and individual marks for all 289 Fairy Souls, including 18 souls without fixed coordinates.
 
 - Pin core v0.2.120; Discord accounts share the guest profile-browsing quota and cannot receive owner advisor events over SSE.
 
