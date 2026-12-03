@@ -40,6 +40,21 @@ test('первая сборка сразу, следующая — через с
   assert.equal(again.status().history.length, 2);
 });
 
+test('после обновления core справочник пересобирается сразу, а не через сутки', async () => {
+  const { job, dir } = makeJob({ coreVersion: '0.4.0' });
+  await job.run();
+  assert.equal(job.meta().core, '0.4.0');
+  assert.equal(job.due(), false);
+  const same = createCatalogJob({ dataDir: dir, coreVersion: '0.4.0', fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  assert.equal(same.due(), false, 'та же версия — ждём суток');
+  const fresh = createCatalogJob({ dataDir: dir, coreVersion: '0.4.5', fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  assert.equal(fresh.due(), true, 'новая версия core — пересобрать');
+  await fresh.tick();
+  assert.equal(fresh.meta().core, '0.4.5');
+  assert.equal(fresh.status().history[0].reason, 'новая версия core');
+  assert.equal(fresh.due(), false);
+});
+
 test('источник не ответил — прошлый справочник остаётся, ошибка видна, повтор не чаще раза в час', async () => {
   const { job, tick } = makeJob();
   await job.run();

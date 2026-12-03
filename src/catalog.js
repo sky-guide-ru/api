@@ -17,6 +17,7 @@ const HISTORY = 30;
  *   loadSkyhanni: () => Promise<{ constants: object, islandGraphs: object }>,
  *   loadWiki?: () => Promise<{ data?: object }>,
  *   build: Function, price?: Function, every?: number, clock?: () => number, log?: Function,
+ *   coreVersion?: string|null,
  * }} o
  */
 export function createCatalogJob(o) {
@@ -52,6 +53,8 @@ export function createCatalogJob(o) {
           neu: { items: neu.items, constants: neu.constants },
           skyhanni: sh, wiki: wiki || {}, prev: cat, now: clock(),
         });
+        // версия core, которой собран справочник: после обновления core сборка повторяется сразу, а не через сутки
+        if (o.coreVersion) next.core = o.coreVersion;
         if (dir) {
           fs.mkdirSync(dir, { recursive: true });
           if (cat) writeAtomic('catalog-prev.json.gz', zlib.gzipSync(JSON.stringify(cat)));
@@ -73,17 +76,19 @@ export function createCatalogJob(o) {
     return running;
   }
 
-  /** Пора ли пересобрать: нет справочника или он старше суток (повтор после ошибки — не чаще раза в час) */
-  const due = () => !running && (!cat || clock() - cat.builtAt >= every) && clock() - lastTry >= (lastError ? 3600_000 : 0);
+  /** Собран другой версией core (справочник меняется вместе с core) */
+  const oldCore = () => !!(o.coreVersion && cat && cat.core !== o.coreVersion);
+  /** Пора ли пересобрать: нет справочника, он старше суток или собран другой версией core (повтор после ошибки — не чаще раза в час) */
+  const due = () => !running && (!cat || clock() - cat.builtAt >= every || oldCore()) && clock() - lastTry >= (lastError ? 3600_000 : 0);
 
   return {
     run, due,
-    tick: () => (due() ? run().catch(() => null) : null),
+    tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
     status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history }),
     report: () => cat?.report || null,
     item: id => cat?.items?.[id] || cat?.items?.[String(id).toUpperCase()] || null,
-    meta: () => (cat ? { version: cat.version, builtAt: cat.builtAt, schema: cat.schema, attribution: cat.attribution, inputs: cat.inputs, totals: cat.report?.totals || null } : null),
+    meta: () => (cat ? { version: cat.version, builtAt: cat.builtAt, core: cat.core || null, schema: cat.schema, attribution: cat.attribution, inputs: cat.inputs, totals: cat.report?.totals || null } : null),
   };
 }
 
