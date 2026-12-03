@@ -36,7 +36,7 @@ import { getItemsResource, getCollectionsResource, getSkillsResource, getElectio
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
 import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
-import { itemPage, abilityTextFromLore } from '@sky-guide/core/wiki/index.js';
+import { itemPage, abilityTextFromLore, wikiHome, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
 import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerRefreshDue } from '@sky-guide/core/state.js';
@@ -119,6 +119,21 @@ import { obtainGuide } from './routes/obtain.js';
 import { newsView } from '@sky-guide/core/news/index.js';
 import { plainNews } from '@sky-guide/core/news/links.js';
 import { createRequire } from 'node:module';
+
+// Страницы вики без цен: запоминаем ответ на версию справочника (пересборка раз в сутки сбрасывает)
+const CAT_FIRST = new Set(['home', 'section', 'mobs', 'npcs', 'islands']);
+function wikiWorld(get, version, fns) {
+  let ver = null, memo = new Map();
+  const call = (name, fn, args) => {
+    const c = get(); if (!c) return null;
+    const v = version(); if (v !== ver) { ver = v; memo = new Map(); }
+    const k = name + '|' + args.join('|');
+    if (!memo.has(k)) { if (memo.size > 3000) memo.clear(); memo.set(k, CAT_FIRST.has(name) ? fn(c, ...args) : fn(args[0], c)); }
+    return memo.get(k);
+  };
+  return Object.fromEntries(Object.entries(fns).map(([name, fn]) => [name, (...args) => call(name, fn, args)]));
+}
+
 // Английская версия показывает описания предметов как в игре (оригинал), русская — переведённые
 const translateLore = lines => (isEn() ? { lines: lines || [] } : translateLoreRu(lines));
 const translateLoreLine = line => (isEn() ? line : translateLoreLineRu(line));
@@ -286,6 +301,8 @@ app.use('/v1', createV1({
       const lore = (en ? getLoreEn(card.id) : getLoreRu(card.id)) || null;
       return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
     },
+    // главная, разделы, мобы, NPC, острова — не зависят от цен, поэтому считаются раз на версию справочника
+    ...wikiWorld(() => catalogJob.get(), () => catalogJob.meta()?.version, { home: wikiHome, section: itemSection, mobs: mobList, mob: mobPage, npcs: npcList, npc: npcPage, islands: islandList, island: islandPage }),
   },
   items: {
     card: (id, o) => itemCard(id, o),
