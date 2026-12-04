@@ -36,7 +36,7 @@ import { getItemsResource, getCollectionsResource, getSkillsResource, getElectio
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
 import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
-import { itemPage, abilityTextFromLore, wikiHome, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage } from '@sky-guide/core/wiki/index.js';
+import { itemPage, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
 import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerRefreshDue } from '@sky-guide/core/state.js';
@@ -121,7 +121,7 @@ import { plainNews } from '@sky-guide/core/news/links.js';
 import { createRequire } from 'node:module';
 
 // Страницы вики без цен: запоминаем ответ на версию справочника (пересборка раз в сутки сбрасывает)
-const CAT_FIRST = new Set(['home', 'section', 'mobs', 'npcs', 'islands']);
+const CAT_FIRST = new Set(['home', 'units', 'section', 'mobs', 'npcs', 'islands']);
 function wikiWorld(get, version, fns) {
   let ver = null, memo = new Map();
   const call = (name, fn, args) => {
@@ -302,7 +302,7 @@ app.use('/v1', createV1({
       return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
     },
     // главная, разделы, мобы, NPC, острова — не зависят от цен, поэтому считаются раз на версию справочника
-    ...wikiWorld(() => catalogJob.get(), () => catalogJob.meta()?.version, { home: wikiHome, section: itemSection, mobs: mobList, mob: mobPage, npcs: npcList, npc: npcPage, islands: islandList, island: islandPage }),
+    ...wikiWorld(() => catalogJob.get(), () => catalogJob.meta()?.version, { home: wikiHome, units: pathUnits, section: itemSection, mobs: mobList, mob: mobPage, npcs: npcList, npc: npcPage, islands: islandList, island: islandPage }),
   },
   items: {
     card: (id, o) => itemCard(id, o),

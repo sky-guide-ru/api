@@ -406,6 +406,30 @@ paths:
         '429': { $ref: '#/components/responses/Rate' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/wiki/path-units/{id}:
+    get:
+      tags: [Вики]
+      operationId: getWikiPathUnits
+      summary: Юниты «Пути по этапам» одного вида
+      description: |
+        Для отметок «есть» у вошедшего игрока: `{ ветка: { этап: [[id вещей юнита]] } }`. Юнит — питомец на все редкости
+        или комплект брони целиком; ветка `all` — все ветки сразу.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 'Вид: weapon, armor, accessory, pet, tool…'
+          schema: { type: string, pattern: '^[A-Za-z0-9_;:-]{1,80}$' }
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/wiki/islands:
     get:
       tags: [Вики]

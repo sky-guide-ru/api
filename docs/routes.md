@@ -230,6 +230,7 @@
 - `GET /v1/wiki/mobs/:id`
 - `GET /v1/wiki/npcs`
 - `GET /v1/wiki/npcs/:id`
+- `GET /v1/wiki/path-units/:id` — юниты «Пути по этапам» вида (для отметок «есть»)
 - `GET /v1/wiki/sections/:id`
 - `POST /v1/account/discord/verify`
 - `PUT /v1/account/discord/settings`

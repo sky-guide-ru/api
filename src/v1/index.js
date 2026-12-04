@@ -155,6 +155,7 @@ export function createV1(d) {
     res.set('ETag', `"${d.catalog.meta().version}"`); cache(res, 300); res.json(out);
   }));
   wikiGet('/wiki', 'home');
+  wikiGet('/wiki/path-units/:id', 'units', 'Нет такого вида');
   wikiGet('/wiki/sections/:id', 'section', 'Раздел не найден');
   wikiGet('/wiki/mobs', 'mobs');
   wikiGet('/wiki/mobs/:id', 'mob', 'Моб не найден');
