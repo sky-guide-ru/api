@@ -37,7 +37,7 @@ const PLAYER_ERRORS = {
  *   keys — хранилище ключей (createKeyStore); clientIp(req); open() — открыты ли ручки без ключа (PUBLIC_VIEW);
  *   openPerMin — лимит без ключа с одного адреса;
  *   items: { card(id, { lvl }), obtain(id), search(q, limit) }; market: { bazaar(q), auctions(q), candles(id, o), flips(kind, q) };
- *   wiki: { item(id), home(), section(id), mobs(), mob(id), npcs(), npc(id), islands(), island(id) } — вики (core/wiki) или null;
+ *   wiki: { item(id), upgrades(id), home(), section(id), mobs(), mob(id), npcs(), npc(id), islands(), island(id) } — вики (core/wiki) или null;
  *   lexicon(), news(), status(), version();
  *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
  *   accessories(v, q), missing(v, q), networth(v, q), upgrades(v, id) — null, если у профиля нет этих данных;
@@ -143,6 +143,14 @@ export function createV1(d) {
     const page = d.wiki.item(id);
     if (!page) return fail(res, 404, 'NOT_FOUND', 'Предмет не найден');
     cache(res, 60); res.json(page);
+  }));
+  // Вики: улучшения вещи с точным приростом (урон %, EHP, Fortune), ценой за +1% и пометками; у брони — и весь сет
+  r.get('/wiki/items/:id/upgrades', open, wrap(async (req, res) => {
+    const id = itemId(req, res); if (!id) return;
+    if (!d.catalog?.meta()) return fail(res, 503, 'NOT_READY', 'Справочник ещё собирается');
+    const out = await d.wiki.upgrades?.(id);
+    if (!out) return fail(res, 404, 'NOT_FOUND', 'Улучшений нет');
+    cache(res, 60); res.json(out);
   }));
   // Вики: главная, разделы предметов, мобы, NPC, острова (core/wiki lists.js, world.js). Ответ меняется раз в сутки вместе со справочником
   const WID = /^[A-Za-z0-9_;:-]{1,80}$/;

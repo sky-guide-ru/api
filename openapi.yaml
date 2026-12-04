@@ -286,6 +286,58 @@ paths:
         '429': { $ref: '#/components/responses/Rate' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/wiki/items/{id}/upgrades:
+    get:
+      tags: [Предметы]
+      operationId: getWikiItemUpgrades
+      summary: Улучшения вещи с точным приростом
+      description: |
+        Что можно навесить на вещь и сколько это даёт игроку того же этапа (`basis` — с какими статами считали).
+        Метрика (`metric`) по виду вещи: урон удара `(5+Damage)(1+Strength/100)(1+Crit Damage/100)` у оружия, урон и EHP `Health×(1+Defense/100)`
+        у брони бойца, EHP у танка, урон способностей у мага, Fortune/Speed у инструментов, Magical Power у талисманов.
+        Шаги (`steps`): `gain` — прибавка в % (`pct`, у брони бойца `pct2` — EHP), `cost` — цена, `perPct` — монет за +1%,
+        `mark` — `good` (выгодно), `bad` (дорого за мало), `small` (мелкая прибавка), `core` (без этого вещь не работает), `situational`.
+        Ещё все чары (`ench`) и reforges (`reforges`) с приростом. У брони — `set`: шаги четырёх кусков вместе (`n` — сколько кусков).
+        У питомца — Pet Items и редкость выше, у миньона — топливо и улучшения (% скорости).
+      parameters:
+        - $ref: '#/components/parameters/ItemId'
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Улучшения
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, kind, steps]
+                properties:
+                  id: { type: string }
+                  kind: { type: string, example: weapon }
+                  role: { type: string, nullable: true }
+                  stage: { type: string, nullable: true }
+                  metric: { type: object, nullable: true, properties: { key: { type: string }, label: { type: string } } }
+                  basis: { type: string, nullable: true }
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string }
+                        group: { type: string, enum: [stars, enchant, gems, books, scrolls, parts, pet, reforge, other, fuel, upgrade] }
+                        title: { type: string }
+                        cost: { type: number, nullable: true }
+                        gain: { type: object, nullable: true, properties: { pct: { type: number }, pct2: { type: number, nullable: true }, score: { type: number } } }
+                        perPct: { type: number, nullable: true }
+                        mark: { type: string, nullable: true, enum: [good, bad, small, core, situational, null] }
+                        text: { type: string }
+                  ench: { type: array, items: { type: object } }
+                  reforges: { type: array, items: { type: object } }
+                  set: { type: object, properties: { ids: { type: array, items: { type: string } }, steps: { type: array, items: { type: object } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/wiki:
     get:
       tags: [Вики]
