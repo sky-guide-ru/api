@@ -938,7 +938,7 @@ app.get('/api/crops', (req, res) => res.json(cropProfits(Number(req.query.fortun
 // Поиск предметов: понимает русский, транслит и жаргон («гиперион», «терма», «аоте»)
 // close — только похожее по звучанию («Refraction» → книги Reflection): поиск в шапке тогда ставит ник игрока выше
 const searchList = (q, limit) => searchItems(q, { limit, scores: true })
-  .map(r => ({ id: r.id, name: r.nameEn, nameRu: r.nameRu, rarity: r.rarity, type: r.typeRu || r.type, category: r.categoryRu, price: priceOf(r.id), ...(r.score < 60 ? { close: true } : {}) }));
+  .map(r => ({ id: r.id, name: r.nameEn, nameRu: r.nameRu, rarity: r.rarity, type: r.typeRu || r.type, category: r.categoryRu, price: priceOf(priceIdOf(r.id)), ...(r.score < 60 ? { close: true } : {}) }));
 app.get('/api/search', (req, res) => {
   const q = String(req.query.q || '').trim();
   if (q.length < 2) return res.json([]);
@@ -973,11 +973,19 @@ function bookIds(id) {
   return null;
 }
 
+// id для цены: книги чар на Bazaar — ENCHANTMENT_ULTIMATE_LEGION_5, а в базе и поиске — ULTIMATE_LEGION;5
+// и вещи с вариантом: в базе INK_SACK-3, на Bazaar INK_SACK:3
+function priceIdOf(id) {
+  const b = bookIds(id)?.priceId;
+  if (b) return b;
+  const colon = /-(\d+)$/.test(id) ? id.replace(/-(\d+)$/, ':$1') : null;
+  return colon && !prices.bazaar.has(id) && !prices.bin.has(id) && (prices.bazaar.has(colon) || prices.bin.has(colon)) ? colon : id;
+}
 // Две живые цены «купить / продать» для списка предметов (?ids=A,B; не больше 200): { id: quote | null }
 app.get('/api/quotes', (req, res) => {
   const ids = String(req.query.ids || '').split(',').filter(Boolean).slice(0, 200);
   res.set('Cache-Control', 'no-store');
-  res.json(Object.fromEntries(ids.map(id => [id, quoteOf(id)])));
+  res.json(Object.fromEntries(ids.map(id => [id, quoteOf(priceIdOf(id))])));
 });
 // Карточка предмета: для /api/item/:id и /v1/items/{id}. null — нет ни в базе NEU, ни на рынке
 async function itemCard(id, { lvl: wantLvl } = {}) {
