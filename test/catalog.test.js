@@ -41,13 +41,15 @@ test('первая сборка сразу, следующая — через с
 });
 
 test('после обновления core справочник пересобирается сразу, а не через сутки', async () => {
+  // часы те же, что у первой сборки: иначе через сутки после даты теста «пора» станет правдой само
   const { job, dir } = makeJob({ coreVersion: '0.4.0' });
+  const clock = () => job.meta().builtAt + 60_000;
   await job.run();
   assert.equal(job.meta().core, '0.4.0');
   assert.equal(job.due(), false);
-  const same = createCatalogJob({ dataDir: dir, coreVersion: '0.4.0', fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  const same = createCatalogJob({ dataDir: dir, coreVersion: '0.4.0', clock, fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
   assert.equal(same.due(), false, 'та же версия — ждём суток');
-  const fresh = createCatalogJob({ dataDir: dir, coreVersion: '0.4.5', fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  const fresh = createCatalogJob({ dataDir: dir, coreVersion: '0.4.5', clock, fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
   assert.equal(fresh.due(), true, 'новая версия core — пересобрать');
   await fresh.tick();
   assert.equal(fresh.meta().core, '0.4.5');
