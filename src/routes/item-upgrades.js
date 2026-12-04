@@ -12,6 +12,8 @@ import { tx } from '@sky-guide/core/i18n/msg.js';
 import { canSellCopy } from '@sky-guide/core/lib/item-props.js';
 import { displayName } from '@sky-guide/core/names.js';
 import { MP_BY_RARITY } from '@sky-guide/core/parse/gear.js';
+import { profileMode } from '@sky-guide/core/lib/profile-mode.js';
+import { npcCoinPrice } from '@sky-guide/core/lib/npc-shop.js';
 
 const RARITIES = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'DIVINE', 'SPECIAL', 'VERY SPECIAL'];
 
@@ -73,8 +75,12 @@ export function accessoryFamily(id, bagIds, raw, items) {
 export function itemUpgradeCopies(member, id, deps) {
   const { neu, priceOf, buyPriceOf, petPriceOf, translateLoreLine, translateLore } = deps;
   if (!member) return [];
-  // Шаги — это покупки: цена покупки (Instant Buy), а своя старая версия при апгрейде продаётся по цене продажи
-  const ctx = { constants: neu.constants, getItem: x => neu.items.get(x) || null, priceOf: buyPriceOf || priceOf, sellOf: priceOf, petPriceOf, member };
+  // Шаги — это покупки: цена покупки (Instant Buy), а своя старая версия при апгрейде продаётся по цене продажи.
+  // Ironman, Stranded, Bingo: Bazaar и аукциона нет — покупка только у NPC за монеты (иначе шаг без цены), продажи нет
+  const noMarket = profileMode(member.gameMode).market === false;
+  const ctx = noMarket
+    ? { constants: neu.constants, getItem: x => neu.items.get(x) || null, priceOf: x => npcCoinPrice(neu.items, x), sellOf: () => 0, petPriceOf: () => 0, member }
+    : { constants: neu.constants, getItem: x => neu.items.get(x) || null, priceOf: buyPriceOf || priceOf, sellOf: priceOf, petPriceOf, member };
   const copies = [];
   if (/;\d$/.test(id)) {
     (member.pets || []).filter(p => p.id === id).forEach((p, i) => {
@@ -92,7 +98,7 @@ export function itemUpgradeCopies(member, id, deps) {
       if (it.uuid && seen.has(it.uuid)) continue;
       if (it.uuid) seen.add(it.uuid);
       const vk = variantKey(it);
-      const lot = vk && deps.binVar?.get(vk); // binVar меняется после каждого скана аукциона — читаем заново
+      const lot = !noMarket && vk && deps.binVar?.get(vk); // binVar меняется после каждого скана аукциона — читаем заново
       const plan = planItemUpgrades(it, ctx);
       copies.push({
         uuid: it.uuid || `${it.where}-${copies.length}`, where: it.where, name: it.name, rawName: it.rawName, rarity: it.rarity, value: itemValue(it),

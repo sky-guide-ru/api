@@ -280,7 +280,7 @@ const stash = createStash(() => ({ pricesKey: () => `${prices.bazaarAt}:${prices
 const collectionDeps = () => ({ items: neu.items });
 const minionDeps = m => {
   const owned = collectOwned(m);
-  return { items: neu.items, constants: neu.constants, price: priceOf, name: id => itemName(id), owned: id => owned.has(id), collections: analyzeCollections(m, { items: neu.items, full: true }) };
+  return { items: neu.items, constants: neu.constants, price: priceOf, npcSell: id => npcPrices.get(id) || 0, name: id => itemName(id), owned: id => owned.has(id), collections: analyzeCollections(m, { items: neu.items, full: true }) };
 };
 const wealth = wealthViews({ prices, priceOf, itemName });
 const GUEST = { member: { guest: true, inv: {} }, analysis: {} };

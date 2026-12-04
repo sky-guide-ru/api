@@ -1,12 +1,15 @@
 // Адреса сервера для minions/index.js (расчёты — в @sky-guide/core)
 import { FUELS, UPGRADES, analyzeMinions } from '@sky-guide/core/minions/index.js';
+import { npcCoinPrice } from '@sky-guide/core/lib/npc-shop.js';
 
 /** Миньоны игрока: для /api/minions и /v1/players/…/minions. deps(member) — зависимости расчёта */
 export function minionsView(v, deps) {
   const m = v.member;
   const d = deps(m);
   const a = analyzeMinions(m, d);
-  const extra = id => ({ id, name: d.name(id), price: d.price(id) || null, owned: !!d.owned?.(id) });
+  // Ironman, Stranded, Bingo (a.npcOnly): улучшения и топливо — только у NPC за монеты, иначе без цены
+  const buy = a.npcOnly ? id => npcCoinPrice(d.items, id) : d.price;
+  const extra = id => ({ id, name: d.name(id), price: buy(id) || null, owned: !!d.owned?.(id) });
   return {
     status: (m.minions || []).length || m.coop?.minions?.length ? 'ok' : 'empty',
     ...a,
