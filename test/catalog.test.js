@@ -7,7 +7,7 @@ import path from 'node:path';
 import express from 'express';
 import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
 import { createCatalogJob, mountCatalogRoutes } from '../src/catalog.js';
-import { itemPage } from '@sky-guide/core/wiki/index.js';
+import { itemPage, wikiHome, itemSection, mobList, mobPage } from '@sky-guide/core/wiki/index.js';
 import { createV1 } from '../src/v1/index.js';
 import { createKeyStore } from '../src/v1/keys.js';
 
@@ -41,13 +41,15 @@ test('первая сборка сразу, следующая — через с
 });
 
 test('после обновления core справочник пересобирается сразу, а не через сутки', async () => {
+  // часы те же, что у первой сборки: иначе через сутки после даты теста «пора» станет правдой само
   const { job, dir } = makeJob({ coreVersion: '0.4.0' });
+  const clock = () => job.meta().builtAt + 60_000;
   await job.run();
   assert.equal(job.meta().core, '0.4.0');
   assert.equal(job.due(), false);
-  const same = createCatalogJob({ dataDir: dir, coreVersion: '0.4.0', fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  const same = createCatalogJob({ dataDir: dir, coreVersion: '0.4.0', clock, fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
   assert.equal(same.due(), false, 'та же версия — ждём суток');
-  const fresh = createCatalogJob({ dataDir: dir, coreVersion: '0.4.5', fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
+  const fresh = createCatalogJob({ dataDir: dir, coreVersion: '0.4.5', clock, fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({}), build: buildCatalog, log: () => {} });
   assert.equal(fresh.due(), true, 'новая версия core — пересобрать');
   await fresh.tick();
   assert.equal(fresh.meta().core, '0.4.5');
@@ -95,7 +97,7 @@ test('/v1/catalog и карточка с ценами', async () => {
   const d = {
     keys: createKeyStore({ dataDir: dir }), clientIp: () => '127.0.0.1', open: () => true, openPerMin: 1000,
     catalog: { meta: () => job.meta(), item: id => { const c = job.item(id); return c ? { ...c, price: priceCard(c.id, job.get(), { info: () => null }) } : null; } },
-    wiki: { item: id => { const c = job.item(id); return c ? itemPage(c.id, job.get(), {}) : null; } },
+    wiki: { item: id => { const c = job.item(id); return c ? itemPage(c.id, job.get(), {}) : null; }, home: () => wikiHome(job.get()), section: id => itemSection(job.get(), id), mobs: () => mobList(job.get()), mob: id => mobPage(id, job.get()) },
   };
   const app = express(); app.use('/v1', createV1(d));
   const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
@@ -112,6 +114,13 @@ test('/v1/catalog и карточка с ценами', async () => {
     assert.equal(w.id, 'HYPERION');
     assert.ok(Array.isArray(w.ways) && w.ways[0].kind === 'craft', 'страница вики: способ — крафт');
     assert.equal((await fetch(`${base}/v1/wiki/items/NOPE`)).status, 404);
+    const h = await (await fetch(`${base}/v1/wiki`)).json();
+    assert.equal(h.sections.find(s => s.id === 'weapon').count, 1, 'главная вики: Hyperion в «Оружии»');
+    const s = await (await fetch(`${base}/v1/wiki/sections/weapon`)).json();
+    assert.equal(s.rows[0][0], 'HYPERION');
+    assert.equal((await fetch(`${base}/v1/wiki/sections/nope`)).status, 404);
+    assert.equal((await fetch(`${base}/v1/wiki/mobs/bad%20id`)).status, 400);
+    assert.ok(Array.isArray(await (await fetch(`${base}/v1/wiki/mobs`)).json()));
   } finally { srv.close(); }
 });
 

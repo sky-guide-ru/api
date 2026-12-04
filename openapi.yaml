@@ -40,6 +40,7 @@ servers:
     description: этот сервер
 tags:
   - name: Предметы
+  - name: Вики
   - name: Рынок
   - name: Справка
   - name: Игроки
@@ -280,6 +281,166 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WikiItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki:
+    get:
+      tags: [Вики]
+      operationId: getWikiHome
+      summary: Главная вики
+      description: |
+        Число вещей по разделам (`sections`), мобов/NPC/островов (`world`), «Путь по этапам» (`path[вид][ветка][этап]` — число и лучшие вещи).
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki/sections/{id}:
+    get:
+      tags: [Вики]
+      operationId: getWikiSection
+      summary: Раздел предметов
+      description: |
+        Строки раздела для фильтров на сайте: `cols` — названия полей, `rows` — массивы (id, name, rarity, type, stage, branch, sources, статы раздела). Разделы — weapon, armor, accessory, pet, tool, equipment, enchant_book, minion, potion, material, other.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 'Раздел: weapon, armor, accessory, pet, tool, equipment, enchant_book, minion, potion, material, other'
+          schema: { type: string, pattern: '^[A-Za-z0-9_;:-]{1,80}$' }
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki/mobs:
+    get:
+      tags: [Вики]
+      operationId: getWikiMobs
+      summary: Мобы
+      description: |
+        Список: `[id, name, level, islandId, islandName, drops, type]`, type — mob, boss, miniboss, slayer, dungeon.
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki/mobs/{id}:
+    get:
+      tags: [Вики]
+      operationId: getWikiMob
+      summary: Страница моба
+      description: |
+        Уровень, остров и warp, награда (монеты, Combat XP), как появляется или вызывается (`steps`), другие виды (`variants`), дроп с шансом и группой (`always`, `common`, `rare`, `veryRare`).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 'ID моба, например SUPERIOR_ENDER_DRAGON_BOSS'
+          schema: { type: string, pattern: '^[A-Za-z0-9_;:-]{1,80}$' }
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki/npcs:
+    get:
+      tags: [Вики]
+      operationId: getWikiNpcs
+      summary: NPC
+      description: |
+        Список: `[id, name, islandId, islandName, shop, trades]`.
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki/npcs/{id}:
+    get:
+      tags: [Вики]
+      operationId: getWikiNpc
+      summary: Страница NPC
+      description: |
+        Остров, координаты, ближайший warp, магазин наборами (`shop[].group`, цена в монетах и вещах), обмены.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 'ID NPC, например ROSETTA_NPC'
+          schema: { type: string, pattern: '^[A-Za-z0-9_;:-]{1,80}$' }
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki/islands:
+    get:
+      tags: [Вики]
+      operationId: getWikiIslands
+      summary: Острова
+      description: |
+        Список: `[{ id, name, mobs, npcs, souls, warps }]`.
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki/islands/{id}:
+    get:
+      tags: [Вики]
+      operationId: getWikiIsland
+      summary: Страница острова
+      description: |
+        Warp, как попасть пешком (`travel`), Fairy Souls, требования входа, мобы группами, NPC, главный дроп (`highlights`).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 'ID острова, например combat_3'
+          schema: { type: string, pattern: '^[A-Za-z0-9_;:-]{1,80}$' }
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Rate' }
