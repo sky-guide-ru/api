@@ -77,7 +77,7 @@ test('линейка аксессуара: старшая версия в сум
   assert.equal(accessoryFamily('X', [], raw), null);
 });
 
-test('линейка аксессуара: ступени по порядку с названием, редкостью, Magical Power и статами', () => {
+test('линейка аксессуара: ступени по порядку с названием, редкостью, Accessory Power и статами', () => {
   const raw = { C_1: ['C_2', 'C_3'], C_2: ['C_3'] };
   const items = new Map([
     ['C_1', { name: 'Camp I', rarity: 'RARE', lore: ['§7Accessory Power: §6+8', '§7Grants §a+16\ue008 Defense §7while burning.'] }],

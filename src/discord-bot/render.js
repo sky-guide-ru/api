@@ -10,7 +10,7 @@ const MAX_FIELD = 1024;
 export const T = {
   ru: {
     level: 'SkyBlock Level', networth: 'Networth', coins: 'Монеты', skillAvg: 'Skill Average', cata: 'Catacombs', slayers: 'Slayers',
-    mp: 'Magical Power', pet: 'Питомец', hotm: 'HOTM', next: 'Что делать дальше', openProfile: 'Открыть на сайте', openPlan: 'Весь план',
+    mp: 'Accessory Power', pet: 'Питомец', hotm: 'HOTM', next: 'Что делать дальше', openProfile: 'Открыть на сайте', openPlan: 'Весь план',
     openItem: 'Открыть на сайте', bank: 'Bank', noPet: 'нет',
     planTitle: n => `Что делать дальше · ${n}`, planEmpty: 'Главных шагов сейчас нет: профиль в отличной форме.',
     cost: 'Стоимость', missingProfile: p => `Профиля «${p}» нет, показан активный.`,
@@ -43,7 +43,7 @@ export const T = {
   },
   en: {
     level: 'SkyBlock Level', networth: 'Networth', coins: 'Coins', skillAvg: 'Skill Average', cata: 'Catacombs', slayers: 'Slayers',
-    mp: 'Magical Power', pet: 'Pet', hotm: 'HOTM', next: 'What to do next', openProfile: 'Open on the site', openPlan: 'Full plan',
+    mp: 'Accessory Power', pet: 'Pet', hotm: 'HOTM', next: 'What to do next', openProfile: 'Open on the site', openPlan: 'Full plan',
     openItem: 'Open on the site', bank: 'Bank', noPet: 'none',
     planTitle: n => `What to do next · ${n}`, planEmpty: 'No major steps right now: the profile is in great shape.',
     cost: 'Cost', missingProfile: p => `There is no profile “${p}”, showing the active one.`,

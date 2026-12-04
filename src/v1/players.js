@@ -31,7 +31,7 @@ const SORTS = {
 export const MISSING_SORTS = Object.keys(SORTS);
 
 /**
- * Недостающие аксессуары (команда /missing): по одному на линейку — тот, что даёт больше Magical Power.
+ * Недостающие аксессуары (команда /missing): по одному на линейку — тот, что даёт больше Accessory Power.
  * q: { sort: perMp|price|mp, limit, maxPrice, upgrades (включать апгрейды своих) }
  */
 export function missingAccessories(v, q = {}, deps = {}) {
@@ -58,7 +58,7 @@ export function missingAccessories(v, q = {}, deps = {}) {
   return { ...head(v), magicalPower: round(acc.calculatedMp), all, total, items: rows.slice(0, q.limit || 50) };
 }
 
-/** Аксессуары игрока: Magical Power, свои аксессуары с пробелами (tier, Recombobulator, Enrichment) и следующие шаги */
+/** Аксессуары игрока: Accessory Power, свои аксессуары с пробелами (tier, Recombobulator, Enrichment) и следующие шаги */
 export function accessoriesView(v, q = {}) {
   const acc = v.analysis?.acc;
   if (!acc) return null;
