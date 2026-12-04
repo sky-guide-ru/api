@@ -19,6 +19,8 @@ export function obtainGuide(id, { neu, prices, getCollections, member = null }) 
     items: neu.items, constants: neu.constants, buy: makeBuy(prices), member,
     // Ironman, Stranded, Bingo: без Bazaar и аукциона — только NPC, крафт и дроп
     noMarket: !!member && profileMode(member.gameMode).market === false,
+    // Dark Auction: у Ironman есть, у Stranded и Bingo нет
+    darkAuction: !member || profileMode(member.gameMode).darkAuction !== false,
     collections: getCollections() || collectionsFromNeu(neu.items),
   });
 }
