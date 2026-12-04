@@ -294,7 +294,7 @@ paths:
       description: |
         Что можно навесить на вещь и сколько это даёт игроку того же этапа (`basis` — с какими статами считали).
         Метрика (`metric`) по виду вещи: урон удара `(5+Damage)(1+Strength/100)(1+Crit Damage/100)` у оружия, урон и EHP `Health×(1+Defense/100)`
-        у брони бойца, EHP у танка, урон способностей у мага, Fortune/Speed у инструментов, Magical Power у талисманов.
+        у брони бойца, EHP у танка, урон способностей у мага, Fortune/Speed у инструментов, Accessory Power у талисманов.
         Шаги (`steps`): `gain` — прибавка в % (`pct`, у брони бойца `pct2` — EHP), `cost` — цена, `perPct` — монет за +1%,
         `mark` — `good` (выгодно), `bad` (дорого за мало), `small` (мелкая прибавка), `core` (без этого вещь не работает), `situational`.
         Ещё все чары (`ench`) и reforges (`reforges`) с приростом. У брони — `set`: шаги четырёх кусков вместе (`n` — сколько кусков).
@@ -971,7 +971,7 @@ paths:
       tags: [Игроки]
       operationId: getPlayerSummary
       summary: Сводка профиля
-      description: Скиллы, Slayers, Catacombs, networth, Magical Power, питомцы, снаряжение и первые шаги плана.
+      description: Скиллы, Slayers, Catacombs, networth, Accessory Power, питомцы, снаряжение и первые шаги плана.
       security: [{ ApiKey: [] }]
       parameters:
         - $ref: '#/components/parameters/Nick'
@@ -1087,8 +1087,8 @@ paths:
     get:
       tags: [Игроки]
       operationId: getPlayerAccessories
-      summary: Аксессуары и Magical Power
-      description: 'Magical Power, свои аксессуары с пробелами (следующий tier, Recombobulator, Enrichment) и шаги «что сделать дальше» по цене за 1 MP — как в разделе «Аксессуары» сайта.'
+      summary: Аксессуары и Accessory Power
+      description: 'Accessory Power, свои аксессуары с пробелами (следующий tier, Recombobulator, Enrichment) и шаги «что сделать дальше» по цене за 1 MP — как в разделе «Аксессуары» сайта.'
       security: [{ ApiKey: [] }]
       parameters:
         - $ref: '#/components/parameters/Nick'
@@ -1100,7 +1100,7 @@ paths:
         - $ref: '#/components/parameters/Lang'
       responses:
         '200':
-          description: Аксессуары и Magical Power
+          description: Аксессуары и Accessory Power
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Accessories' }
@@ -1528,7 +1528,7 @@ paths:
       tags: [Игроки]
       operationId: getPlayerMaxwell
       summary: Maxwell
-      description: 'Силы Maxwell и Tuning для Magical Power игрока.'
+      description: 'Силы Maxwell и Tuning для Accessory Power игрока.'
       security: [{ ApiKey: [] }]
       parameters:
         - $ref: '#/components/parameters/Nick'
@@ -2252,8 +2252,8 @@ components:
         player: { $ref: '#/components/schemas/PlayerRef' }
         profile: { type: [string, 'null'] }
         updatedAt: { type: number }
-        magicalPower: { type: integer, description: Magical Power по сумке сейчас }
-        highestMagicalPower: { type: [integer, 'null'], description: Наибольший Magical Power, который видел Hypixel }
+        magicalPower: { type: integer, description: Accessory Power по сумке сейчас }
+        highestMagicalPower: { type: [integer, 'null'], description: Наибольший Accessory Power, который видел Hypixel }
         count: { type: integer, description: Аксессуаров в сумке }
         missing: { type: integer, description: Сколько аксессуаров ещё нет (все версии) }
         recomb:
@@ -2322,7 +2322,7 @@ components:
               id: { type: string }
               name: { type: string }
               rarity: { $ref: '#/components/schemas/Rarity' }
-              mp: { type: number, description: Сколько Magical Power прибавит }
+              mp: { type: number, description: Сколько Accessory Power прибавит }
               price: { type: [integer, 'null'], description: 'Цена; для апгрейда — доплата за вычетом своей версии' }
               perMp: { type: [integer, 'null'], description: Монет за 1 MP }
               upgradeFrom: { type: [string, 'null'], description: Своя младшая версия, если это апгрейд }

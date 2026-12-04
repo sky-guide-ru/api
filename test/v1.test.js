@@ -30,13 +30,13 @@ const VIEW = {
   player: { name: 'Steve', uuid: 'u1' }, member: MEMBER, updatedAt: 5, missingProfile: null,
   profiles: [{ id: 'p1', name: 'Apple', selected: true, mode: 'normal', members: 2 }],
   analysis: {
-    roadmap: [{ id: 'acc-1', cat: 'Аксессуары', priority: 80, effort: 'минуты', title: 'Купи Talisman', why: 'MP', how: ['Bazaar'], items: ['X'], cost: 10 },
+    roadmap: [{ id: 'acc-1', cat: 'Аксессуары', priority: 80, effort: 'минуты', title: 'Купи Talisman', why: 'AP', how: ['Bazaar'], items: ['X'], cost: 10 },
       { id: 'dng', cat: 'Dungeons', priority: 60, title: 'Пройди F5', why: 'XP', how: [] }, { id: 'zero', cat: 'x', priority: 0, title: 't', why: '', how: [] }],
     acc: {
       calculatedMp: 120, highestMp: 130, count: 20, notRecombCount: 3, recombGain: 9, recombPrice: 7e6, enrichPrice: 4e6,
       list: [{ id: 'SPEED_TALISMAN', name: 'Speed Talisman', rarity: 'COMMON', mp: 3, active: true, recomb: false, next: { id: 'SPEED_RING' }, canRecomb: true, value: 500 }],
       missing: [
-        // линейка Speed: своя Talisman, апгрейды Ring и Artifact — в ответе один, с большим MP
+        // линейка Speed: своя Talisman, апгрейды Ring и Artifact — в ответе один, с большим AP
         { id: 'SPEED_RING', name: 'Speed Ring', rarity: 'UNCOMMON', gain: 2, price: 1000, perMp: 500, upgradeFrom: 'Speed Talisman', family: ['SPEED_TALISMAN', 'SPEED_RING', 'SPEED_ARTIFACT'], tier: [2, 3], how: 'craft' },
         { id: 'SPEED_ARTIFACT', name: 'Speed Artifact', rarity: 'RARE', gain: 5, price: 50000, perMp: 10000, upgradeFrom: 'Speed Talisman', family: ['SPEED_TALISMAN', 'SPEED_RING', 'SPEED_ARTIFACT'], tier: [3, 3], how: 'craft' },
         { id: 'FEATHER_TALISMAN', name: 'Feather Talisman', rarity: 'COMMON', gain: 3, price: 300, perMp: 100, family: ['FEATHER_TALISMAN', 'FEATHER_RING'], tier: [1, 2], how: 'npc', req: 'Feather VI' },
@@ -299,12 +299,12 @@ test('лимит ключа в минуту и лимит без ключа с �
 }));
 
 // ---------- Готовые разборы для бота и мода ----------
-test('недостающие аксессуары: по одному на линейку, цена, +MP и где взять', () => withV1({}, async (base, d) => {
+test('недостающие аксессуары: по одному на линейку, цена, +AP и где взять', () => withV1({}, async (base, d) => {
   const T = '/v1/players/{name}/profiles/{profile}/accessories/missing';
   await get(base, '/v1/players/Steve/profiles/selected/accessories/missing', T, { status: 401 });
   const h = { 'X-API-Key': d.keys.create({ name: 'Бот Telegram', players: true }).key };
   const { body } = await get(base, '/v1/players/Steve/profiles/selected/accessories/missing', T, { headers: h });
-  assert.deepEqual(body.items.map(r => r.id), ['FEATHER_RING', 'SPEED_ARTIFACT', 'BAT_TALISMAN'], 'старшая версия линейки, дешевле за 1 MP первыми, без цены — в конце');
+  assert.deepEqual(body.items.map(r => r.id), ['FEATHER_RING', 'SPEED_ARTIFACT', 'BAT_TALISMAN'], 'старшая версия линейки, дешевле за 1 AP первыми, без цены — в конце');
   assert.equal(body.all, 3);
   assert.deepEqual(body.total, { count: 3, mp: 18, price: 59000, unpriced: 1 });
   assert.equal(body.items[1].upgradeFrom, 'Speed Talisman');

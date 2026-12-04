@@ -24,7 +24,7 @@ const strip = s => String(s || '').replace(/§./g, '').replace(/[\uE000-\uF8FF]/
 
 /**
  * Что даёт ступень линейки по описанию NEU: «Mending: +9» и «Grants +17 Defense while burning» → { Mending: 9, Defense: 17 }.
- * Accessory Power не берём: это и есть Magical Power, он считается по редкости.
+ * Accessory Power не берём: это и есть Accessory Power, он считается по редкости.
  */
 export function stepStats(lore = []) {
   const out = {};
@@ -41,8 +41,8 @@ export function stepStats(lore = []) {
 
 /**
  * Линейка аксессуара: младшие и старшие версии, какие из них есть в сумке и работает ли этот экземпляр
- * (из одной линейки Magical Power даёт только старший). steps — вся линейка по порядку
- * с названием, редкостью, Magical Power и статами каждой ступени (карточка показывает, что прибавляется).
+ * (из одной линейки Accessory Power даёт только старший). steps — вся линейка по порядку
+ * с названием, редкостью, Accessory Power и статами каждой ступени (карточка показывает, что прибавляется).
  */
 export function accessoryFamily(id, bagIds, raw, items) {
   const up = upgradesFor(raw);
