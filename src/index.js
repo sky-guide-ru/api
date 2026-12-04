@@ -36,7 +36,7 @@ import { getItemsResource, getCollectionsResource, getSkillsResource, getElectio
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
 import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
-import { itemPage, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage } from '@sky-guide/core/wiki/index.js';
+import { itemPage, wikiUpgrades, mergeSet, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
 import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerRefreshDue } from '@sky-guide/core/state.js';
@@ -282,6 +282,13 @@ const minionDeps = m => {
   const owned = collectOwned(m);
   return { items: neu.items, constants: neu.constants, price: priceOf, npcSell: id => npcPrices.get(id) || 0, name: id => itemName(id), owned: id => owned.has(id), collections: analyzeCollections(m, { items: neu.items, full: true }) };
 };
+// Страница вики предмета (core/wiki itemPage) с живой ценой и лором на языке запроса
+function wikiItem(id) {
+  const c = catalogJob.get(); const card = c && catalogJob.item(id);
+  if (!card) return null;
+  const lore = (isEn() ? getLoreEn(card.id) : getLoreRu(card.id)) || null;
+  return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
+}
 const wealth = wealthViews({ prices, priceOf, itemName });
 const GUEST = { member: { guest: true, inv: {} }, analysis: {} };
 // /v1: куски разделов из разбора (как /api/part/:name), под понятными именами
@@ -294,12 +301,21 @@ app.use('/v1', createV1({
   },
   // Вики на справочнике (core/wiki): страница предмета — статы, способности, требования, как получить, улучшения, живая цена
   wiki: {
-    item: id => {
-      const c = catalogJob.get(); const card = c && catalogJob.item(id);
-      if (!card) return null;
-      const en = isEn();
-      const lore = (en ? getLoreEn(card.id) : getLoreRu(card.id)) || null;
-      return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
+    item: id => wikiItem(id),
+    // Улучшения вещи с точным приростом (core/wiki upgrades.js); у брони — ещё весь сет (шаги четырёх кусков вместе)
+    upgrades: async id => {
+      const page = wikiItem(id);
+      if (!page) return null;
+      const ctx = { constants: neu.constants, priceOf: x => buyPriceOf(x) || priceOf(x), getItem: x => { const j = neu.items.get(x); return j ? { id: x, name: j.name, lore: j.lore, rarity: null } : null; } };
+      const u = wikiUpgrades(page, ctx);
+      if (!u) return null;
+      if (page.kind === 'armor') {
+        let set = null;
+        try { set = (await obtainGuide(page.id, { neu, prices, getCollections: () => moneyMod.craftCollections }))?.set; } catch { /* без сета */ }
+        const ids = (set?.pieces || []).map(p => p.id).filter(Boolean);
+        if (ids.length > 1 && ids.includes(page.id)) u.set = { ids, steps: mergeSet(ids.map(x => (x === page.id ? u : wikiUpgrades(wikiItem(x), ctx)))) };
+      }
+      return u;
     },
     // главная, разделы, мобы, NPC, острова — не зависят от цен, поэтому считаются раз на версию справочника
     ...wikiWorld(() => catalogJob.get(), () => catalogJob.meta()?.version, { home: wikiHome, units: pathUnits, section: itemSection, mobs: mobList, mob: mobPage, npcs: npcList, npc: npcPage, islands: islandList, island: islandPage }),
