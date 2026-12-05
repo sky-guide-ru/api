@@ -286,7 +286,8 @@ const minionDeps = m => {
 };
 // Страница вики предмета (core/wiki itemPage) с живой ценой и лором на языке запроса
 function wikiItem(id) {
-  const c = catalogJob.get(); const card = c && catalogJob.item(id);
+  // NEU пишет варианты через дефис (INK_SACK-3), справочник — через двоеточие (INK_SACK:3)
+  const c = catalogJob.get(); const card = c && (catalogJob.item(id) || (/-\d+$/.test(id) ? catalogJob.item(String(id).replace(/-(\d+)$/, ':$1')) : null));
   if (!card) return null;
   const lore = (isEn() ? getLoreEn(card.id) : getLoreRu(card.id)) || null;
   return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
