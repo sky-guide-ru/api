@@ -555,7 +555,7 @@ function accountPage({ me, must = false, flash = null, users = null, keys = null
       ${hasPassword && !me.local && !must ? `<label>Текущий пароль</label><input type="password" name="current" autocomplete="current-password" required>` : ''}
       <label>Новый пароль (от ${MIN_PASSWORD} символов)</label><input type="password" name="password" autocomplete="new-password" minlength="${MIN_PASSWORD}" required>
       <label>Ещё раз</label><input type="password" name="password2" autocomplete="new-password" minlength="${MIN_PASSWORD}" required>
-      ${needConsent ? tx`<label class="check"><input type="checkbox" name="consent" value="1" required> Даю <a href="${isEn() ? '/en' : ''}/consent" target="_blank">согласие на обработку персональных данных</a> (ник, профиль, хеш пароля, история чата советчика) на условиях <a href="${isEn() ? '/en' : ''}/privacy" target="_blank">политики</a>. Если мне нет 14 лет — с разрешения родителя.</label>` : ''}
+      ${needConsent ? tx`<label class="check"><input type="checkbox" name="consent" value="1" required><span>Даю <a href="${isEn() ? '/en' : ''}/consent" target="_blank">согласие на обработку персональных данных</a> (ник, профиль, хеш пароля, история чата советчика) на условиях <a href="${isEn() ? '/en' : ''}/privacy" target="_blank">политики конфиденциальности</a>. Если мне нет 14 лет — с разрешения родителя.</span></label>` : ''}
       <button type="submit">Сохранить пароль</button>
     </form>
     <div class="note">Это пароль только для этого сайта. <b>Не используй</b> пароль от Minecraft/Microsoft.</div>`;
