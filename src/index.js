@@ -71,6 +71,7 @@ import { setRiftOwner } from '@sky-guide/core/rift/marks.js';
 import { mountRiftRoutes } from './mount/rift-marks.js';
 import { mountCollectRoutes } from './mount/collectibles-marks.js';
 import { mountGreenhouseRoutes, greenhousePublic } from './mount/greenhouse.js';
+import { mountAccessoryRoutes, accMechanics } from './mount/accessories.js';
 import { mountHiddenRoutes } from './mount/roadmap-hidden.js';
 import { mountHeroBgRoutes } from './mount/hero-bg.js';
 import { mountCartRoutes } from './mount/roadmap-cart.js';
@@ -364,6 +365,7 @@ app.use('/v1', createV1({
   },
   loadout: (v, method, pick) => moneyMod.methodLoadout(v.member, { networth: Number(v.analysis?.gear?.networth?.total) || 0 }, method, pick),
   accessories: (v, q) => accessoriesView(v, q),
+  accessoryMechanics: v => accMechanics(v.member, v.analysis || {}, guideDeps),
   missing: (v, q) => missingAccessories(v, q, { whereToGet: id => getItemRu(id)?.whereToGet || [], priceOf }),
   networth: (v, q) => networthView(v, q),
   auctions: async v => { const a = await auctionsOf(v); return a && { player: { name: v.player?.name || null, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, ...a }; },
@@ -975,6 +977,8 @@ mountGuideRoutes(app, {
   getView: req => (req.sbGuest && !req.sbWant ? Promise.resolve({ member: { guest: true, inv: {} }, analysis: {} }) : req.sbView()),
   deps: guideDeps,
 });
+// Механика аксессуаров под планом раздела «Аксессуары» (бывший гайд Accessories): /api/accessories/mechanics
+mountAccessoryRoutes(app, { getView: req => (req.sbGuest && !req.sbWant ? Promise.resolve(null) : req.sbView()), deps: guideDeps });
 app.get('/api/flips', (req, res) => res.json(bazaarFlips({ maxPrice: Number(req.query.max || Infinity) })));
 app.get('/api/crafts', (req, res) => res.json(craftFlips()));
 app.get('/api/crops', (req, res) => res.json(cropProfits(Number(req.query.fortune || 1500))));
@@ -1140,6 +1144,8 @@ if (fs.existsSync(dist)) {
       .send(renderIndexHtml(path.join(dist, 'index.html'), process.env, { seo: noindex && !page ? null : page, noindex, origin: siteOrigin(req), jsonld: jsonldScript, lang: req.sbLang }));
   };
   app.get(['/', '/index.html'], sendIndex);
+  // Гайд Accessories переехал в раздел «Аксессуары»: старый адрес ведёт туда
+  app.get(['/guides/accessories', '/en/guides/accessories'], (req, res) => res.redirect(301, (req.path.startsWith('/en/') ? '/en/' : '/') + '#/accessories'));
   app.get(/^\/en$/, (req, res) => res.redirect(301, '/en/' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '')));
   app.use('/assets', staticAssets(path.join(dist, 'assets'))); // хэшированные файлы сборки: кэш навсегда + brotli
   app.use(express.static(dist, { index: false }));

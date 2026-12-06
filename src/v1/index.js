@@ -41,6 +41,7 @@ const PLAYER_ERRORS = {
  *   lexicon(), news(), status(), version();
  *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
  *   accessories(v, q), missing(v, q), networth(v, q), upgrades(v, id) — null, если у профиля нет этих данных;
+ *   accessoryMechanics(v) — Powers, Tuning Points, слоты Accessory Bag и правила Accessory Power под игрока;
  *   auctions(v) — свои лоты Auction House и ставки (async);
  *   calendar(year), election(), miningEvents() → { at, islands, fiesta } (async), leaderboard(q), guides: { list(), get(id) }, greenhouse(), quotes(ids), trend(id), movers(period), crops(q), image(id) → png;
  *   section(name, v, q) для SECTIONS, guide(id, v), history(v, days)
@@ -302,6 +303,7 @@ export function createV1(d) {
     if (Number.isNaN(maxPrice) || maxPrice < 0) return fail(res, 400, 'BAD_QUERY', 'maxPrice — число монет');
     return d.missing(v, { sort, maxPrice, limit: int(req.query.limit, 50, 1, 500), upgrades: req.query.upgrades !== '0' && req.query.upgrades !== 'false' });
   });
+  part('accessories/mechanics', v => d.accessoryMechanics(v));
   part('networth', (v, req) => d.networth(v, { limit: int(req.query.limit, 10, 1, 50) }));
   // Свои лоты AH и ставки: Hypixel спрашивается не чаще раза в 3 минуты на игрока, ордеров Bazaar в API Hypixel нет
   part('auctions', v => d.auctions(v));

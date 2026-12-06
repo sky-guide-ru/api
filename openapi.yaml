@@ -1129,6 +1129,30 @@ paths:
         '429': { $ref: '#/components/responses/Rate' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/players/{name}/profiles/{profile}/accessories/mechanics:
+    get:
+      tags: [Игроки]
+      operationId: getPlayerAccessoryMechanics
+      summary: Механика аксессуаров
+      description: 'Powers у Maxwell под стиль игрока, Tuning Points, слоты Accessory Bag и правила Accessory Power: вкладки (tabs), блоки (sections, у каждого поле tab) и подсказки (tips). Те же блоки сайт показывает под планом в разделе «Аксессуары».'
+      security: [{ ApiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Nick'
+        - $ref: '#/components/parameters/Profile'
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Механика аксессуаров
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Section' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NoKey' }
+        '403': { $ref: '#/components/responses/BadKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/players/{name}/profiles/{profile}/accessories/missing:
     get:
       tags: [Игроки]

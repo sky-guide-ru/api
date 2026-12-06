@@ -8,6 +8,7 @@
 
 ## /api: остальное
 
+- `GET /api/accessories/mechanics`
 - `GET /api/bank`
 - `GET /api/bazaar`
 - `GET /api/bits`
@@ -210,6 +211,7 @@
 - `GET /v1/news`
 - `GET /v1/players/:name/profiles`
 - `GET /v1/players/:name/profiles/:profile/accessories`
+- `GET /v1/players/:name/profiles/:profile/accessories/mechanics`
 - `GET /v1/players/:name/profiles/:profile/accessories/missing`
 - `GET /v1/players/:name/profiles/:profile/auctions`
 - `GET /v1/players/:name/profiles/:profile/bank`
@@ -288,10 +290,12 @@
 - `GET /en/api-terms`
 - `GET /en/consent`
 - `GET /en/discord`
+- `GET /en/guides/accessories`
 - `GET /en/legal`
 - `GET /en/privacy`
 - `GET /en/terms`
 - `GET /favicon.svg`
+- `GET /guides/accessories`
 - `GET /healthz`
 - `GET /index.html`
 - `GET /legal`
