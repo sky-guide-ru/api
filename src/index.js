@@ -114,6 +114,9 @@ import { langMiddleware, isEn, inLang, translateDeep, getTranslator, preferredLa
 import { tx } from '@sky-guide/core/i18n/msg.js';
 import { createV1 } from './v1/index.js';
 import { createCatalogJob, mountCatalogRoutes } from './catalog.js';
+import { createHypixelNewsJob, mountHypixelNewsRoutes } from './hypixel-news.js';
+import { getJson } from '@sky-guide/core/http.js';
+import { GUIDES as GUIDE_LIST } from '@sky-guide/core/guides/index.js';
 import { createKeyStore } from './v1/keys.js';
 import { missingAccessories, accessoriesView, networthView } from './v1/players.js';
 import { mountDocs } from './v1/docs.js';
@@ -694,6 +697,20 @@ const catalogJob = createCatalogJob({
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
 });
 mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin });
+// «Новости Hypixel»: посты о SkyBlock с вики → черновик пересказа (Claude) → публикация владельцем («Владельцу» → «Новости Hypixel»)
+let hnClient = null;
+const hypixelNewsJob = createHypixelNewsJob({
+  dataDir: config.dataDir, fetchJson: url => getJson(url, { timeout: 20_000 }),
+  client: async () => {
+    const key = (process.env.ANTHROPIC_API_KEY || '').trim();
+    if (!key) return null;
+    return (hnClient ||= new (await import('@anthropic-ai/sdk')).default({ apiKey: key }));
+  },
+  // разделы сайта, на которые пересказ может ссылаться: гайды и общие страницы
+  pages: () => [...GUIDE_LIST.map(g => ({ path: `guides/${g.id}`, title: `гайд ${g.title}` })),
+    { path: 'wiki', title: 'вики предметов' }, { path: 'market', title: 'рынок: Bazaar и Auction House' }, { path: 'events', title: 'события и мэр' }, { path: 'money', title: 'способы заработка' }],
+});
+mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
 mountSurveyRoutes(app, { express, store: createSurveyStore(config.dataDir), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru') });
 // Опрос «Этапы прогресса» (/#/progress-survey): один раз на ник и браузер, итоги — только владельцу (data/progress-survey.json)
@@ -928,7 +945,7 @@ mountHeroBgRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbG
 mountCartRoutes(app, { getView: (req, o) => req.sbView(o), isGuest: req => !!req.sbGuest, price: buyPriceOf, name: id => itemName(id)?.replace(/§./g, '') || id,
   items: () => neu.items, constants: () => neu.constants });
 // Чек-лист улучшений своих экземпляров предмета: /api/item/:id/upgrades (для выбранного игрока — своего или друга)
-mountNewsRoutes(app, { skyblockNews, // «Новости»: журнал изменений сайта, GET /api/news (записи — server/news/entries.js)
+mountNewsRoutes(app, { skyblockNews, hypixelNews: () => hypixelNewsJob.published(isEn() ? 'en' : 'ru'), // «Новости»: журнал изменений сайта, GET /api/news (записи — server/news/entries.js)
   textRefs: text => enrichGuide({ status: 'ok', sections: [{ kind: 'text', text }] }, { items: neu.items, constants: neu.constants, price: priceOf }).refs,
 });
 mountCalendarRoutes(app, { calendar }); // мэр, выборы и календарь событий: GET /api/calendar
@@ -1222,6 +1239,8 @@ async function main() {
   loop(async () => { await refreshEndedAuctions(); }, 60_000, 'продажи AH');
   loop(refreshMayor, 5 * 60_000, 'мэр');
   // Справочник: проверка раз в 30 минут, сборка — когда прошли сутки (первая — через 3 минуты после старта, когда NEU уже загружен)
+  // Новости Hypixel: раз в 30 минут смотрим, пора ли проверять вики (сама проверка — раз в 3 часа)
+  setTimeout(() => loop(async () => { await hypixelNewsJob.tick(); }, 30 * 60_000, 'новости Hypixel'), 5 * 60_000).unref?.();
   setTimeout(() => loop(async () => { await catalogJob.tick(); }, 30 * 60_000, 'справочник'), 3 * 60_000).unref?.(); // и голоса выборов: снимок раз в 5 минут для тренда и шансов
   // Рейтинг: ники владельца, друзей и скрытых → uuid (повтор каждые 10 минут, пока не получится для всех)
   { const tryBlocked = () => resolveBoardBlocked().then(ok => { if (!ok) setTimeout(tryBlocked, 10 * 60_000).unref?.(); }); tryBlocked(); }

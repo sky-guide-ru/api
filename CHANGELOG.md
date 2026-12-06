@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: «Новости Hypixel» (`src/hypixel-news.js`): раз в 3 часа сервер ищет новые посты о SkyBlock на вики, пишет черновик пересказа через Claude и хранит его в `data/hypixel-news.json`. Владелец правит и публикует на странице «Новости Hypixel» (`/api/admin/hypixel-news*`); опубликованное отдаёт `/api/news` в поле `hypixel` на языке запроса.
+- EN: "Hypixel news": the server finds new SkyBlock posts, drafts a summary and serves the ones the owner published via `/api/news` (`hypixel` field).
+
 - RU: core v0.2.126 — улучшения бура в Mining и индивидуальные отметки для всех 289 Fairy Souls, включая 18 душ без постоянных координат.
 - EN: core v0.2.126 — drill upgrades in Mining and individual marks for all 289 Fairy Souls, including 18 souls without fixed coordinates.
 

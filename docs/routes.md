@@ -71,6 +71,7 @@
 - `GET /api/admin/feedback`
 - `GET /api/admin/feedback/:id/shot`
 - `GET /api/admin/hypixel-key`
+- `GET /api/admin/hypixel-news`
 - `GET /api/admin/leaderboard/removed`
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
@@ -84,12 +85,18 @@
 - `POST /api/admin/feedback/:id/delete`
 - `POST /api/admin/feedback/:id/resend`
 - `POST /api/admin/feedback/:id/status`
+- `POST /api/admin/hypixel-news/:id/draft`
+- `POST /api/admin/hypixel-news/:id/publish`
+- `POST /api/admin/hypixel-news/:id/skip`
+- `POST /api/admin/hypixel-news/:id/unpublish`
+- `POST /api/admin/hypixel-news/check`
 - `POST /api/admin/monitor/resolve`
 - `POST /api/admin/monitor/test-discord`
 - `POST /api/admin/monitor/test-mail`
 - `PUT /api/admin/discord/feature/:id`
 - `PUT /api/admin/discord/guild`
 - `PUT /api/admin/hypixel-key`
+- `PUT /api/admin/hypixel-news/:id`
 
 ## /api/docs
 
