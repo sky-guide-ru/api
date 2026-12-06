@@ -106,6 +106,7 @@ function makeDeps(over = {}) {
     election: () => ({ now: 1, year: 528, open: true, opens: 0, closes: 2, termEnd: 2, mayor: { key: 'cole', name: 'Cole' }, candidates: [{ key: 'paul', name: 'Paul', votes: 10, pct: 100, chance: 1, chanceText: '>99%' }], timeline: [], nextFor: {}, odds: [], history: { elections: 0 } }),
     miningEvents: async () => ({ at: 5, source: 'Soopy', islands: [{ id: 'DWARVEN_MINES', name: 'Dwarven Mines', lobbies: 7, now: [{ id: 'DOUBLE_POWDER', name: '2x Powder', tip: 'Весь Powder ×2', hot: true, ends: 9, lobbies: 5, double: false }], soon: [{ id: 'RAFFLE', name: 'Raffle', from: 12, lobbies: 3 }] }], fiesta: { updatedAt: 1, now: null, election: { open: true, opens: 1, closes: 2, year: 5, leader: { name: 'Paul', pct: 60 }, cole: { pct: 40, place: 2, fiesta: true, ministerFiesta: true } }, next: { from: 2, to: 3 } } }),
     leaderboard: q => { calls.push(['leaderboard', q]); return { board: q.board, rows: [{ rank: 1, name: 'Steve', value: 1e9 }], mode: q.mode, tracked: 1, boards: [{ id: 'networth', label: 'Networth' }] }; },
+    greenhouse: () => ({ size: 10, startCells: 10, mutations: [{ id: 'CHOCONUT', name: 'Choconut', rarity: 'COMMON', inputs: [{ id: 'INK_SACK:3', name: 'Cocoa Beans', cells: 2, plants: 2 }], surface: 'Farmland', size: 1, stages: 4, chance: 25, spreads: 8, tier: 1, best: null }], plants: [{ id: 'INK_SACK:3', name: 'Cocoa Beans' }], vine: { id: 'ETHEREAL_VINE', price: 20000 }, prices: { CHOCONUT: 1200.5 } }),
     guides: { list: () => ({ groups: [{ id: 'combat', title: 'Combat' }], guest: true, guides: [{ id: 'dungeons', title: 'Dungeons' }] }), get: id => (id === 'dungeons' ? { id, title: 'Dungeons', sections: [] } : null) },
     quotes: ids => Object.fromEntries(ids.map(id => [id, id === 'NOPE' ? null : { buy: 10, sell: 9 }])),
     trend: id => (id === 'HYPERION' ? { id, market: 'Auction House', now: 1e9, d1: 1.5, d7: null, label: 'растёт' } : { id, market: null, now: 0, d1: null, d7: null, label: 'нет данных' }),
@@ -375,6 +376,7 @@ test('разделы сайта без ключа: календарь, лиде�
   assert.deepEqual(d.calls.find(c => c[0] === 'leaderboard')[1], { board: 'skills', mode: 'ironman', limit: 100, find: '' });
   assert.equal(lb.body.rows[0].name, 'Steve');
   await get(base, '/v1/guides', '/v1/guides');
+  assert.equal((await get(base, '/v1/greenhouse', '/v1/greenhouse')).body.mutations[0].inputs[0].cells, 2);
   await get(base, '/v1/guides/dungeons', '/v1/guides/{id}');
   await get(base, '/v1/guides/nope', '/v1/guides/{id}', { status: 404 });
   await get(base, '/v1/guides/..%2Fx', '/v1/guides/{id}', { status: 404 });
