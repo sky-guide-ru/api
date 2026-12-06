@@ -97,6 +97,15 @@
 - `GET /api/docs/init.js`
 - `GET /api/docs/openapi.yaml`
 
+## /api/greenhouse
+
+- `GET /api/greenhouse`
+- `GET /api/greenhouse/list`
+- `GET /api/greenhouse/profit`
+- `POST /api/greenhouse/check`
+- `POST /api/greenhouse/plan`
+- `POST /api/greenhouse/state`
+
 ## /api/item
 
 - `GET /api/item/:id`
@@ -179,6 +188,7 @@
 - `GET /v1/compare`
 - `GET /v1/election`
 - `GET /v1/flips/:kind`
+- `GET /v1/greenhouse`
 - `GET /v1/guides`
 - `GET /v1/guides/:id`
 - `GET /v1/items/:id`
@@ -231,7 +241,7 @@
 - `GET /v1/wiki/mobs/:id`
 - `GET /v1/wiki/npcs`
 - `GET /v1/wiki/npcs/:id`
-- `GET /v1/wiki/path-units/:id` — юниты «Пути по этапам» вида (для отметок «есть»)
+- `GET /v1/wiki/path-units/:id`
 - `GET /v1/wiki/sections/:id`
 - `POST /v1/account/discord/verify`
 - `PUT /v1/account/discord/settings`

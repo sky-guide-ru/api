@@ -70,6 +70,7 @@ import { GUI_ITEMS } from '@sky-guide/core/lib/gui-items.js';
 import { setRiftOwner } from '@sky-guide/core/rift/marks.js';
 import { mountRiftRoutes } from './mount/rift-marks.js';
 import { mountCollectRoutes } from './mount/collectibles-marks.js';
+import { mountGreenhouseRoutes, greenhousePublic } from './mount/greenhouse.js';
 import { mountHiddenRoutes } from './mount/roadmap-hidden.js';
 import { mountHeroBgRoutes } from './mount/hero-bg.js';
 import { mountCartRoutes } from './mount/roadmap-cart.js';
@@ -153,6 +154,9 @@ const guideDeps = { priceOf, priceInfo, itemName: id => itemName(id)?.replace(/�
   get market() { return moneyMod.marketCtx(); }, get collections() { return moneyMod.craftCollections; },
   // справочник предметов (core/catalog) для общих блоков гайдов; пока он не собран (или задание ещё не создано при старте) — null
   get catalog() { try { return catalogJob.get(); } catch { return null; } } };
+// Цены для раздела «Greenhouse»: продажа по рынку, иначе NPC; соседей покупают
+const greenhouseDeps = { catalog: () => guideDeps.catalog, price: id => priceOf(id) || Number(guideDeps.catalog?.items?.[id]?.npcSell) || 0, cost: id => buyPriceOf(id) || priceOf(id) || 0 };
+moneyMod.setMoneyCatalog(() => guideDeps.catalog); // способ «Greenhouse» в «Заработке» считается по справочнику
 // Лор питомцев — с числами для 100 уровня, как на самой странице, а не с {STRENGTH} и {0}
 const seoLore = (id, lore) => (lore && /;\d$/.test(id) ? fillPetLore(id, '', lore, neu.constants?.petnums).lore : lore);
 const seo = createSeo({
@@ -367,6 +371,7 @@ app.use('/v1', createV1({
   miningEvents: () => miningEventsNow(),
   leaderboard: q => leaderboardView(board, q),
   guides: { list: () => guideList(GUEST.member, GUEST.analysis, guideDeps), get: id => guideOne(id, GUEST.member, GUEST.analysis, guideDeps) },
+  greenhouse: () => greenhousePublic(greenhouseDeps),
   quotes: ids => Object.fromEntries(ids.map(id => [id, quoteOf(id)])),
   trend: id => priceTrend(id),
   movers: period => moneyMod.topMovers({ period }),
@@ -912,6 +917,8 @@ setRiftOwner(() => state.player?.uuid);
 mountRiftRoutes(app, { getUuid: async req => (await req.sbView()).member?.uuid || null, canWrite: async req => !!(await req.sbView()).self });
 // Ручные отметки Fairy Souls для гайда «Души и коллекции» (Hypixel отдаёт только их число)
 mountCollectRoutes(app, { getUuid: async req => (await req.sbView()).member?.uuid || null, canWrite: async req => !!(await req.sbView()).self });
+// Раздел «Greenhouse»: мутации, проверка и подбор посадки, прибыль; отметки игрока — на сервере у владельца профиля
+mountGreenhouseRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest && !req.sbWant, clientIp: req => auth.clientIp(req), ...greenhouseDeps });
 // Скрытые шаги плана: у вошедшего владельца профиля хранятся на сервере (видны на всех его устройствах)
 mountHiddenRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
 mountHeroBgRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
