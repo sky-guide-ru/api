@@ -290,7 +290,7 @@ function wikiItem(id) {
   const c = catalogJob.get(); const card = c && (catalogJob.item(id) || (/-\d+$/.test(id) ? catalogJob.item(String(id).replace(/-(\d+)$/, ':$1')) : null));
   if (!card) return null;
   const lore = (isEn() ? getLoreEn(card.id) : getLoreRu(card.id)) || null;
-  return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
+  return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), quote: x => quoteOf(priceIdOf(x)), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
 }
 const wealth = wealthViews({ prices, priceOf, itemName });
 const GUEST = { member: { guest: true, inv: {} }, analysis: {} };
