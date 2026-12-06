@@ -557,6 +557,7 @@ const liveAdvisor = attachLiveAdvisor({
     history: () => state.history, // почасовая история своего профиля → «куда ушло время» в диагнозе советчика
     calendar: () => calendarBrief(), // мэр и события сейчас → раздел «Сейчас в игре» в сводке советчика
     neuItems: () => neu.items, // названия предметов в ответах чата → ссылки (live-advisor/lib/links.js)
+    catalog: () => catalogJob.get(), // вики на справочнике для чата: карточка предмета, поиск, мобы, NPC, острова (live-advisor/lib/wiki.js)
     // NPC, мобы, места и механики в ответах чата — тем же словарём, что и в гайдах (server/guides/refs.js)
     textRefs: text => enrichGuide({ status: 'ok', sections: [{ kind: 'text', text }] }, { items: neu.items, constants: neu.constants, price: priceOf }).refs,
   },
