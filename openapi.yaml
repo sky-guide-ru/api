@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Sky Guide API
-  version: 1.9.0
+  version: 1.10.0
   summary: Предметы, рынок и расчёты по Hypixel SkyBlock на русском и английском
   description: |
     Открытый API сайта [sky-guide.ru](https://sky-guide.ru). Все ответы — расчёты и переводы Sky Guide,
@@ -843,6 +843,23 @@ paths:
               schema: { $ref: '#/components/schemas/Section' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/Rate' }
+
+  /v1/greenhouse:
+    get:
+      tags: [Справка]
+      operationId: getGreenhouse
+      summary: Мутации Greenhouse
+      description: 'Все мутации Greenhouse: соседи в клетках и в растениях, почва, размер места, стадии роста, шанс появления, урожай, ступень развития, схема вики и лучшая найденная посадка на сетке 10×10. Плюс обычные культуры-соседи и живые цены продажи.'
+      parameters:
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Мутации и цены
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Greenhouse' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /v1/quotes:
     get:
@@ -2600,6 +2617,53 @@ components:
         nextFor: { type: object, additionalProperties: true, description: Когда каждый мэр может быть снова }
         odds: { type: array, items: { type: object, additionalProperties: true }, description: Как часто мэры побеждают по истории }
         history: { type: object, additionalProperties: true }
+
+    Greenhouse:
+      type: object
+      required: [size, mutations, plants]
+      properties:
+        size: { type: integer, description: Сторона сетки Greenhouse в клетках }
+        startCells: { type: integer, description: Сколько клеток открыто у нового Greenhouse }
+        mutations:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+            properties:
+              id: { type: string }
+              name: { type: string }
+              rarity: { type: string }
+              inputs:
+                type: array
+                description: 'Соседи: cells — клеток этого растения вокруг места, plants — сколько растений их закрывают'
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    name: { type: string }
+                    cells: { type: integer }
+                    plants: { type: integer }
+              surface: { type: string, description: Почва под мутацией }
+              size: { type: integer, description: 'Сторона места: 1, 2 или 3 клетки' }
+              stages: { type: integer, nullable: true, description: Стадий роста }
+              chance: { type: number, nullable: true, description: 'Шанс появиться за цикл роста, %' }
+              spreads: { type: integer, nullable: true, description: Сколько мутаций рядом выдерживает до увядания }
+              tier: { type: integer, description: Ступень развития — сколько мутаций подряд надо вырастить }
+              best:
+                type: object
+                nullable: true
+                description: 'Лучшая найденная посадка на всех 100 клетках: cells — клетки по строкам, spots — мест под мутацию'
+                additionalProperties: true
+        plants:
+          type: array
+          description: Обычные культуры и блоки, которые ставят соседями
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+        vine: { type: object, additionalProperties: true, description: 'Ethereal Vine: цена и шанс при сборе мутации по редкости' }
+        prices: { type: object, additionalProperties: { type: number }, description: Цена продажи по id }
 
     GuideList:
       type: object

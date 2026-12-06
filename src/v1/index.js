@@ -10,7 +10,7 @@
 import express from 'express';
 import { createRateLimiter } from '../lib/guard.js';
 
-export const V1_VERSION = '1.9.0';
+export const V1_VERSION = '1.10.0';
 const FLIPS = ['bazaar', 'craft', 'forge', 'npc', 'snipes'];
 // Разделы игрока — те же расчёты, что страницы сайта
 export const SECTIONS = ['gear', 'progress', 'pets', 'map', 'collections', 'minions', 'museum', 'sacks', 'essence', 'my-items', 'bank', 'bits', 'maxwell', 'guides'];
@@ -42,7 +42,7 @@ const PLAYER_ERRORS = {
  *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
  *   accessories(v, q), missing(v, q), networth(v, q), upgrades(v, id) — null, если у профиля нет этих данных;
  *   auctions(v) — свои лоты Auction House и ставки (async);
- *   calendar(year), election(), miningEvents() → { at, islands, fiesta } (async), leaderboard(q), guides: { list(), get(id) }, quotes(ids), trend(id), movers(period), crops(q), image(id) → png;
+ *   calendar(year), election(), miningEvents() → { at, islands, fiesta } (async), leaderboard(q), guides: { list(), get(id) }, greenhouse(), quotes(ids), trend(id), movers(period), crops(q), image(id) → png;
  *   section(name, v, q) для SECTIONS, guide(id, v), history(v, days)
  */
 export function createV1(d) {
@@ -215,6 +215,11 @@ export function createV1(d) {
     const id = String(req.params.id);
     const g = GUIDE_ID.test(id) ? d.guides.get(id) : null;
     if (!g) return fail(res, 404, 'NOT_FOUND', 'Гайд не найден — список на /v1/guides');
+    cache(res, 300); res.json(g);
+  });
+  r.get('/greenhouse', open, (req, res) => {
+    const g = d.greenhouse();
+    if (!g) return fail(res, 503, 'NOT_READY', 'Справочник ещё собирается');
     cache(res, 300); res.json(g);
   });
   r.get('/quotes', open, (req, res) => {
