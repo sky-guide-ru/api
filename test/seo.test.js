@@ -50,12 +50,19 @@ test('страница предмета', () => {
 });
 
 test('карта сайта, llms.txt и llms-full.txt без ников и советчика', () => {
-  const sm = seo.sitemap(O);
-  assert.ok(sm.startsWith('<?xml'));
-  assert.ok(sm.includes(`<loc>${O}/guides/dungeons</loc>`) && sm.includes(`<loc>${O}/item/HYPERION</loc>`));
+  const index = seo.sitemap(O);
+  assert.ok(index.startsWith('<?xml') && index.includes('<sitemapindex'));
+  assert.ok(index.includes(`<loc>${O}/sitemap-pages.xml</loc>`) && index.includes(`<loc>${O}/sitemap-items.xml</loc>`));
+  const pages = seo.sitemapPart(O, 'pages'), items = seo.sitemapPart(O, 'items');
+  assert.ok(pages.includes(`<loc>${O}/guides/dungeons</loc>`) && !pages.includes('/item/'), 'гайды — отдельным файлом, без карточек');
+  assert.ok(items.includes(`<loc>${O}/item/HYPERION</loc>`) && !items.includes('/guides/'));
+  assert.equal(seo.sitemapPart(O, 'nope'), null);
+  assert.equal(seo.sitemapPart(O, 'constructor'), null);
+  const sm = pages + items;
   assert.ok(!sm.includes('player='), 'профилей в карте нет');
-  const n = (sm.match(/<url>/g) || []).length;
-  assert.ok(n > 1000 && n < 50_000, `адресов: ${n}`);
+  assert.ok((pages.match(/<url>/g) || []).length < 200, 'в файле разделов только разделы и гайды');
+  const n = (items.match(/<url>/g) || []).length;
+  assert.ok(n > 1000 && n < 12_000, `карточек в карте: ${n}`);
   const llms = seo.llms(O), full = seo.llmsFull(O);
   assert.ok(llms.startsWith('# ') && llms.includes(`${O}/guides/fishing`));
   assert.ok(full.length > 50_000 && full.includes('## Fishing'));
@@ -114,6 +121,39 @@ test('английская карточка предмета — не копия
   assert.equal(en.jsonld[0].inLanguage, 'en');
 });
 
+test('слабые карточки — noindex и вне карты сайта, из уровней одной вещи в поиск идёт один', () => {
+  const items = seo.sitemapPart(O, 'items');
+  const inMap = id => items.includes(`<loc>${O}${itemPath(id)}</loc>`);
+  const all = allItems();
+  const skin = all.find(x => x.category === 'cosmetic'), rune = all.find(x => x.category === 'rune');
+  for (const it of [skin, rune]) {
+    assert.ok(!inMap(it.id), it.id);
+    const page = seo.pageFor(itemPath(it.id));
+    assert.ok(page && page.noindex === true && page.body.includes('<h1>'), `${it.id}: страница открывается, но не для поиска`);
+  }
+  assert.ok(inMap('COBBLESTONE_GENERATOR_1') && !inMap('COBBLESTONE_GENERATOR_2') && !inMap('COBBLESTONE_GENERATOR_11'), 'миньон — только первый уровень');
+  assert.ok(inMap('SHARPNESS;7') && !inMap('SHARPNESS;1'), 'книга чар — только старший уровень');
+  assert.equal(seo.pageFor('/item/COBBLESTONE_GENERATOR_2').noindex, true);
+  assert.equal(seo.pageFor('/item/HYPERION').noindex, false);
+});
+
+test('ссылки на карточки: со страницы вики, из гайдов и между карточками', () => {
+  const wiki = seo.pageFor('/wiki').body;
+  assert.ok((wiki.match(/href="\/item\//g) || []).length > 100, 'вики ссылается на предметы');
+  assert.ok(wiki.includes('<h2>Оружие</h2>') && seo.pageFor('/wiki', 'en').body.includes('<h2>Weapons</h2>'));
+  const g = seo.pageFor('/guides/fishing').body;
+  assert.ok(g.includes('Предметы из гайда') && /href="\/item\/[A-Z_]+"/.test(g));
+  const links = [...wiki.matchAll(/href="(\/item\/[^"]+)"/g), ...g.matchAll(/href="(\/item\/[^"]+)"/g)].map(m => m[1]);
+  for (const href of links) assert.equal(seo.pageFor(href)?.noindex, false, `${href}: ссылка ведёт на страницу для поиска`);
+  const hyp = seo.pageFor('/item/HYPERION');
+  assert.ok(hyp.body.includes('Связанные предметы') && hyp.body.includes('href="/item/NECRON_BLADE"'));
+  assert.ok(seo.pageFor('/item/HYPERION', 'en').body.includes('Related items'));
+});
+
+test('у каждого гайда своё описание, а не общая заглушка', () => {
+  for (const g of seo.guides()) assert.doesNotMatch(seo.pageFor(`/guides/${g.id}`).description, /^Гайд «/, g.id);
+});
+
 test('новости на /en/ переводятся по исходной строке со ссылками', () => {
   const e = NEWS.find(x => x.items.some(i => /\]\(/.test(i)));
   assert.ok(e, 'есть новость со ссылкой');
@@ -129,7 +169,7 @@ test('all sitemap routes resolve in both languages with reciprocal canonical/hre
   const file = path.join(dir, 'index.html');
   fs.writeFileSync(file, '<html lang="ru"><head><title>x</title></head><body><div id="root"></div></body></html>');
   try {
-    const sitemap = seo.sitemap(O);
+    const sitemap = seo.sitemapPart(O, 'pages') + seo.sitemapPart(O, 'items');
     const locations = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1].replaceAll('&amp;', '&'));
     assert.equal(new Set(locations).size, locations.length);
     for (const { path: bare } of seo.urls()) {

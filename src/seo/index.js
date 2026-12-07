@@ -3,7 +3,7 @@
 //
 // Профили игроков (?player=…) не индексируются: noindex + Clean-param для Яндекса. Ники в эти страницы не попадают:
 // гайды собираются как для гостя без профиля, рейтинг и сравнение отдают только общее описание.
-import { SECTIONS, HOME, GUIDE_DESCRIPTIONS, ITEM_SKIP, SITE_NAME } from './pages.js';
+import { SECTIONS, HOME, GUIDE_DESCRIPTIONS, ITEM_SKIP, ITEM_THIN, WIKI_LINK_GROUPS, SITE_NAME } from './pages.js';
 import { plainNews } from '@sky-guide/core/news/links.js';
 import { getTranslator } from '@sky-guide/core/i18n/lang.js';
 import { esc, publicSections, sectionHtml, sectionMd, itemParts } from './render.js';
@@ -12,6 +12,10 @@ import { tx } from '@sky-guide/core/i18n/msg.js';
 export const INDEXNOW_KEY = process.env.INDEXNOW_KEY || '00000000000000000000000000000000';
 const TTL = 10 * 60_000;
 const ID_RE = /^[A-Za-z0-9_;:\-.]{1,80}$/;
+const ITEMS_TTL = 60 * 60_000;
+const GUIDE_ITEM_LINKS = 60, WIKI_GROUP_LINKS = 40, ITEM_RELATED_LINKS = 24;
+// Уровни одного и того же: книга чар «;5», питомец по редкости «;4», миньон «_GENERATOR_11»
+const TIER_RE = /^(.*?)(?:;(\d+)|(_GENERATOR)_(\d+))$/;
 
 export const itemPath = id => `/item/${encodeURIComponent(id)}`;
 
@@ -45,6 +49,69 @@ export function createSeo(deps) {
     }
     return cache.guides;
   };
+  // Карточки, которые стоит отдавать в поиск. Остальные открываются как раньше, но с noindex и без строки в карте сайта:
+  // тысячи почти пустых страниц (скины, руны, 12 уровней одного миньона) занимают очередь обхода, и до гайдов робот не доходит.
+  let itemCache = { at: -Infinity, list: [], ids: new Set() };
+  const indexable = () => {
+    if (!deps.items) return itemCache;
+    if (clock() - itemCache.at > ITEMS_TTL || !itemCache.list.length) {
+      const all = deps.items.all().filter(it => it?.id && !ITEM_SKIP.has(it.category) && ID_RE.test(it.id));
+      // из уровней одной вещи — один: старшая книга и редкость питомца, первый миньон
+      const top = new Map();
+      for (const it of all) {
+        const m = TIER_RE.exec(it.id);
+        if (!m) continue;
+        const key = m[1] + (m[3] || ''), n = Number(m[2] ?? m[4]), cur = top.get(key);
+        if (!cur || (m[3] ? n < cur.n : n > cur.n)) top.set(key, { id: it.id, n });
+      }
+      const keep = new Set([...top.values()].map(x => x.id));
+      const list = all.filter(it => {
+        if (ITEM_THIN.has(it.category) || (TIER_RE.test(it.id) && !keep.has(it.id))) return false;
+        const where = it.whereToGet || [];
+        // материал без рецепта, дропа и продавца — страница из одной строки
+        return it.category === 'material' ? where.some(w => w.kind !== 'other') : where.length > 0;
+      });
+      itemCache = { at: clock(), list, ids: new Set(list.map(it => it.id)) };
+    }
+    return itemCache;
+  };
+  const itemName = (it, en) => (en ? it.nameEn : it.nameRu && it.nameRu !== it.nameEn ? `${it.nameRu} (${it.nameEn})` : it.nameEn);
+  const itemLinks = (ids, en, max) => {
+    const { ids: ok } = indexable(), seen = new Set(), out = [];
+    for (const id of ids) {
+      if (out.length >= max) break;
+      if (!ok.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      const it = deps.items.get(id);
+      if (it) out.push(`<li><a href="${itemPath(id)}">${esc(itemName(it, en))}</a></li>`);
+    }
+    return out.length ? `<ul>${out.join('')}</ul>` : '';
+  };
+  /** Предметы, упомянутые в гайде (поля id, itemId, item), в порядке появления. */
+  const guideItemIds = g => {
+    const ids = [];
+    if (!deps.items) return ids;
+    const walk = v => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (!v || typeof v !== 'object') return;
+      for (const [k, x] of Object.entries(v)) {
+        if ((k === 'id' || k === 'itemId' || k === 'item') && typeof x === 'string' && ID_RE.test(x)) ids.push(x);
+        else walk(x);
+      }
+    };
+    walk(publicSections(g));
+    return ids;
+  };
+  const wikiLinks = en => {
+    if (!deps.items) return '';
+    const price = id => deps.priceOf?.(id) || 0;
+    return WIKI_LINK_GROUPS.map(([cat, ru, eng]) => {
+      const ids = indexable().list.filter(it => it.category === cat).sort((a, b) => price(b.id) - price(a.id) || a.id.localeCompare(b.id)).map(it => it.id);
+      const links = itemLinks(ids, en, WIKI_GROUP_LINKS);
+      return links ? `<h2>${esc(en ? eng : ru)}</h2>${links}` : '';
+    }).join('');
+  };
+
   const guideTitle = g => tx`${g.title}: гайд по Hypixel SkyBlock`;
   const guideDesc = g => GUIDE_DESCRIPTIONS[g.id] || tx`Гайд «${g.title}» по Hypixel SkyBlock на русском.`;
 
@@ -67,6 +134,7 @@ export function createSeo(deps) {
     if (sec) {
       let extra = '';
       if (sec.page === 'guides') extra = guideLinks();
+      if (sec.page === 'wiki') extra = wikiLinks(lang === 'en');
       // Перевод — по исходной строке со ссылками (так она лежит в словаре), ссылки убираются уже после
       const T = x => (lang === 'en' ? getTranslator().tr(x) : x);
       if (sec.page === 'news') extra = news.slice(0, 30).map(e => tx`<article><h2>${esc(plainNews(T(e.title)))}</h2><p><time datetime="${esc(e.date)}">${esc(e.date)}</time></p><ul>${e.items.map(i => tx`<li>${esc(plainNews(T(i)))}</li>`).join('')}</ul></article>`).join('');
@@ -82,9 +150,10 @@ export function createSeo(deps) {
       if (!g) return null;
       const path = `/guides/${g.id}`;
       const sections = publicSections(g).map(sectionHtml).filter(Boolean).join('');
+      const items = itemLinks(guideItemIds(g), lang === 'en', GUIDE_ITEM_LINKS);
       return {
         path, page: 'guides', sub: g.id, title: guideTitle(g), description: guideDesc(g), ogType: 'article',
-        body: tx`<article><h1>${esc(g.title)}</h1><p>${esc(guideDesc(g))}</p>${sections}</article>${nav()}`,
+        body: tx`<article><h1>${esc(g.title)}</h1><p>${esc(guideDesc(g))}</p>${sections}${items ? `<section><h2>${lang === 'en' ? 'Items in this guide' : 'Предметы из гайда'}</h2>${items}</section>` : ''}</article>${nav()}`,
         jsonld: [
           { '@type': 'Article', headline: guideTitle(g), description: guideDesc(g), inLanguage: 'ru', url: path, ...(lastmod ? { dateModified: lastmod } : {}), author: { '@type': 'Organization', name: SITE_NAME }, about: 'Hypixel SkyBlock' },
           crumbs([['Главная', '/'], ['Гайды', '/guides'], [g.title, path]]),
@@ -99,9 +168,13 @@ export function createSeo(deps) {
       const en = lang === 'en';
       const lore = (en && deps.items.loreEn?.(it.id)) || deps.items.lore(it.id);
       const { name, html, description } = itemParts(it, lore, deps.priceOf?.(it.id) || 0, lang);
+      // Связанные предметы: из чего крафтится, что из него делают, соседи по линейке — так карточки ссылаются друг на друга
+      const related = itemLinks([...(it.whereToGet || []).flatMap(w => (w.cost || []).map(c => c.id)), ...(it.upgradesFrom || []), ...(it.upgradesTo || []), ...(it.family || []), ...(it.usedIn || [])]
+        .filter(id => id !== it.id), en, ITEM_RELATED_LINKS);
       return {
+        noindex: !indexable().ids.has(it.id),
         path, page: 'wiki', item: it.id, title: tx`${name} — ${(it.categoryRu || 'предмет').toLowerCase()} в Hypixel SkyBlock: как получить и цена`, description, ogType: 'article',
-        body: tx`<article>${html}</article>${nav()}`,
+        body: tx`<article>${html}${related ? `<h2>${en ? 'Related items' : 'Связанные предметы'}</h2>${related}` : ''}</article>${nav()}`,
         jsonld: [{ '@type': 'WebPage', name, description, inLanguage: en ? 'en' : 'ru', url: path }, crumbs([['Главная', '/'], ['Вики', '/wiki'], [name, path]])],
       };
     }
@@ -123,19 +196,25 @@ export function createSeo(deps) {
     };
   }
 
-  function urls() {
-    const out = [{ path: '/', freq: 'daily', pri: '1.0' }, ...SECTIONS.map(s => ({ path: s.path, freq: 'daily', pri: '0.8' })),
-      ...guides().map(g => ({ path: `/guides/${g.id}`, freq: 'weekly', pri: '0.9' }))];
-    const items = deps.items ? deps.items.all().filter(it => it?.id && !ITEM_SKIP.has(it.category) && ID_RE.test(it.id)) : [];
-    return [...out.map(u => ({ ...u, lastmod })), ...items.map(it => ({ path: itemPath(it.id), freq: 'weekly', pri: '0.5' }))];
-  }
+  const pageUrls = () => [{ path: '/', freq: 'daily', pri: '1.0' }, ...SECTIONS.map(s => ({ path: s.path, freq: 'daily', pri: '0.8' })),
+    ...guides().map(g => ({ path: `/guides/${g.id}`, freq: 'weekly', pri: '0.9' }))].map(u => ({ ...u, lastmod }));
+  const itemUrls = () => indexable().list.map(it => ({ path: itemPath(it.id), freq: 'weekly', pri: '0.5' }));
+  const urls = () => [...pageUrls(), ...itemUrls()];
 
-  // Каждая страница — на двух языках: / (русский) и /en/… (английский), со ссылками друг на друга (hreflang)
+  // Карта сайта из двух файлов: разделы с гайдами и карточки предметов. Гайдов три десятка, и в одном файле
+  // с тысячами карточек робот добирался до них неделями. /sitemap.xml — оглавление.
+  const SITEMAP_PARTS = { pages: pageUrls, items: itemUrls };
   function sitemap(origin) {
+    const row = name => tx`  <sitemap><loc>${esc(`${origin}/sitemap-${name}.xml`)}</loc>${lastmod ? tx`<lastmod>${lastmod}</lastmod>` : ''}</sitemap>`;
+    return tx`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${Object.keys(SITEMAP_PARTS).map(row).join('\n')}\n</sitemapindex>\n`;
+  }
+  // Каждая страница — на двух языках: / (русский) и /en/… (английский), со ссылками друг на друга (hreflang)
+  function sitemapPart(origin, name) {
+    if (!Object.hasOwn(SITEMAP_PARTS, name)) return null;
     const enPath = p => (p === '/' ? '/en/' : `/en${p}`);
     const alt = u => tx`<xhtml:link rel="alternate" hreflang="ru" href="${esc(origin + u.path)}"/><xhtml:link rel="alternate" hreflang="en" href="${esc(origin + enPath(u.path))}"/><xhtml:link rel="alternate" hreflang="x-default" href="${esc(origin + u.path)}"/>`;
     const row = (u, loc) => tx`  <url><loc>${esc(origin + loc)}</loc>${alt(u)}${u.lastmod ? tx`<lastmod>${u.lastmod}</lastmod>` : ''}<changefreq>${u.freq}</changefreq><priority>${u.pri}</priority></url>`;
-    const rows = urls().flatMap(u => [row(u, u.path), row(u, enPath(u.path))]);
+    const rows = SITEMAP_PARTS[name]().flatMap(u => [row(u, u.path), row(u, enPath(u.path))]);
     return tx`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${rows.join('\n')}\n</urlset>\n`;
   }
 
@@ -165,7 +244,7 @@ export function createSeo(deps) {
     return parts.join('\n');
   }
 
-  return { pageFor, urls, sitemap, llms, llmsFull, guides };
+  return { pageFor, urls, pageUrls, sitemap, sitemapPart, llms, llmsFull, guides };
 }
 
 /** JSON-LD: относительные адреса → полные. */

@@ -164,6 +164,10 @@ export function mountPublicRoutes(app, { env = process.env, seo = null, origin =
     return x ? day(res).type('application/xml').send(x) : res.status(404).type('text').send('Задай SITE_URL в .env');
   });
   if (seo) {
+    app.get(/^\/sitemap-([a-z]+)\.xml$/, (req, res, next) => {
+      const o = site(req), x = o ? seo.sitemapPart(o, req.params[0]) : null;
+      return x ? day(res).type('application/xml').send(x) : next();
+    });
     app.get('/llms.txt', (req, res) => day(res).type('text/plain; charset=utf-8').send(seo.llms(site(req))));
     app.get('/llms-full.txt', (req, res) => day(res).type('text/plain; charset=utf-8').send(seo.llmsFull(site(req))));
   }
