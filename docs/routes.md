@@ -282,6 +282,7 @@
 - `GET /^\/(?!api).*/`
 - `GET /^\/en$/`
 - `GET /^\/google([0-9a-f]{8,32})\.html$/`
+- `GET /^\/sitemap-([a-z]+)\.xml$/`
 - `GET /^\/yandex_([0-9a-f]{8,32})\.html$/`
 - `GET /api-terms`
 - `GET /consent`
