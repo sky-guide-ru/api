@@ -36,7 +36,7 @@ import { getItemsResource, getCollectionsResource, getSkillsResource, getElectio
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
 import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
-import { itemPage, wikiUpgrades, mergeSet, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage } from '@sky-guide/core/wiki/index.js';
+import { itemPage, wikiUpgrades, mergeSet, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage, islandMap, islandRoute } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
 import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerRefreshDue } from '@sky-guide/core/state.js';
@@ -328,8 +328,10 @@ app.use('/v1', createV1({
       }
       return u;
     },
+    // маршрут по тропам острова (core/wiki islandRoute): считается на каждый запрос, это миллисекунды
+    route: (id, opt) => { const c = catalogJob.get(); return c ? islandRoute(id, c, opt) : null; },
     // главная, разделы, мобы, NPC, острова — не зависят от цен, поэтому считаются раз на версию справочника
-    ...wikiWorld(() => catalogJob.get(), () => catalogJob.meta()?.version, { home: wikiHome, units: pathUnits, section: itemSection, mobs: mobList, mob: mobPage, npcs: npcList, npc: npcPage, islands: islandList, island: islandPage }),
+    ...wikiWorld(() => catalogJob.get(), () => catalogJob.meta()?.version, { home: wikiHome, units: pathUnits, section: itemSection, mobs: mobList, mob: mobPage, npcs: npcList, npc: npcPage, islands: islandList, island: islandPage, map: islandMap }),
   },
   items: {
     card: (id, o) => itemCard(id, o),

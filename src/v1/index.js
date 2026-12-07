@@ -37,7 +37,7 @@ const PLAYER_ERRORS = {
  *   keys — хранилище ключей (createKeyStore); clientIp(req); open() — открыты ли ручки без ключа (PUBLIC_VIEW);
  *   openPerMin — лимит без ключа с одного адреса;
  *   items: { card(id, { lvl }), obtain(id), search(q, limit) }; market: { bazaar(q), auctions(q), candles(id, o), flips(kind, q) };
- *   wiki: { item(id), upgrades(id), home(), section(id), mobs(), mob(id), npcs(), npc(id), islands(), island(id) } — вики (core/wiki) или null;
+ *   wiki: { item(id), upgrades(id), home(), section(id), mobs(), mob(id), npcs(), npc(id), islands(), island(id), map(id), route(id, { from, to }) } — вики (core/wiki) или null;
  *   lexicon(), news(), status(), version();
  *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
  *   accessories(v, q), missing(v, q), networth(v, q), upgrades(v, id) — null, если у профиля нет этих данных;
@@ -172,6 +172,17 @@ export function createV1(d) {
   wikiGet('/wiki/npcs/:id', 'npc', 'NPC не найден');
   wikiGet('/wiki/islands', 'islands');
   wikiGet('/wiki/islands/:id', 'island', 'Остров не найден');
+  wikiGet('/wiki/maps/:id', 'map', 'Схемы этого острова нет');
+  // Маршрут по тропам острова до точки: from/to — «x,y,z» или «x,z»; без from — от ближайшего по тропам warp
+  const XYZ = /^-?\d{1,5}(,-?\d{1,5}){1,2}$/;
+  r.get('/wiki/maps/:id/route', open, wrap(async (req, res) => {
+    if (!d.catalog?.meta()) return fail(res, 503, 'NOT_READY', 'Справочник ещё собирается');
+    const { from, to } = req.query;
+    if (!WID.test(req.params.id) || typeof to !== 'string' || !XYZ.test(to) || (from != null && (typeof from !== 'string' || !XYZ.test(from)))) return fail(res, 400, 'BAD_POINT', 'Точки задаются как x,y,z или x,z');
+    const out = d.wiki.route?.(req.params.id, { from: from ? from.split(',').map(Number) : null, to: to.split(',').map(Number) });
+    if (!out) return fail(res, 404, 'NOT_FOUND', 'Маршрута нет');
+    res.set('ETag', `"${d.catalog.meta().version}"`); cache(res, 300); res.json(out);
+  }));
   r.get('/items/:id/obtain', open, wrap(async (req, res) => {
     const id = itemId(req, res); if (!id) return;
     const g = await d.items.obtain(id);
