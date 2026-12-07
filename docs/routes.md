@@ -244,6 +244,8 @@
 - `GET /v1/wiki`
 - `GET /v1/wiki/islands`
 - `GET /v1/wiki/islands/:id`
+- `GET /v1/wiki/maps/:id`
+- `GET /v1/wiki/maps/:id/route`
 - `GET /v1/wiki/items/:id`
 - `GET /v1/wiki/items/:id/upgrades`
 - `GET /v1/wiki/mobs`

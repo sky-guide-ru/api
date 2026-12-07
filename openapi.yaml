@@ -523,6 +523,65 @@ paths:
         '429': { $ref: '#/components/responses/Rate' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+
+  /v1/wiki/maps/{id}:
+    get:
+      tags: [Вики]
+      operationId: getWikiMap
+      summary: Схема острова сверху
+      description: |
+        Тропы острова по зонам: `{ box: [minX, minZ, maxX, maxZ], grid, zones: [{ name, at: [x, z], pts: [x, z, …] }], warps: [{ name, x, z }] }`. Север — меньший z. Пока есть только `crimson_isle`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 'ID острова, например crimson_isle'
+          schema: { type: string, pattern: '^[A-Za-z0-9_;:-]{1,80}$' }
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /v1/wiki/maps/{id}/route:
+    get:
+      tags: [Вики]
+      operationId: getWikiMapRoute
+      summary: Маршрут по тропам острова
+      description: |
+        Кратчайший путь по тропам до точки `to`: `{ len, pts: [[x, z], …], from: { name, x, y, z }, to: { x, y, z }, warps: [{ name, len }] }`.
+        Без `from` путь идёт от warp, откуда ближе. Тропы — ориентир, в игре путь не проверялся.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 'ID острова, например crimson_isle'
+          schema: { type: string, pattern: '^[A-Za-z0-9_;:-]{1,80}$' }
+        - name: to
+          in: query
+          required: true
+          description: 'Куда: x,y,z или x,z'
+          schema: { type: string, pattern: '^-?\d{1,5}(,-?\d{1,5}){1,2}$' }
+        - name: from
+          in: query
+          required: false
+          description: 'Откуда: x,y,z или x,z'
+          schema: { type: string, pattern: '^-?\d{1,5}(,-?\d{1,5}){1,2}$' }
+      responses:
+        '200':
+          description: 'Ответ'
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /v1/search:
     get:
       tags: [Предметы]
