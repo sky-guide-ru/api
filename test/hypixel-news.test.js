@@ -41,7 +41,7 @@ test('новый пост получает черновик, но на сайт 
   job.setStatus('2026-12-04-77', 'published');
   assert.equal(job.published('ru')[0].title, 'Pet Growth: быстрее');
   assert.equal(job.published('en')[0].title, 'Pet Growth: faster');
-  assert.equal(job.published('ru')[0].source, 'https://hypixel.net/posts/77/');
+  assert.equal(job.published('ru')[0].source, 'https://hypixel.net/threads/77/');
   assert.equal(mk().published('ru').length, 1, 'пост переживает перезапуск');
 });
 

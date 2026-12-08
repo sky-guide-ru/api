@@ -3,7 +3,7 @@
 // На сайт пост попадает только после кнопки «Опубликовать» на странице «Владельцу» → «Новости Hypixel».
 import fs from 'node:fs';
 import path from 'node:path';
-import { collectPosts, writeDraft, checkDraft, cleanBody, fixLinks, textToBody, bodyToText, publicPosts, STAGES } from '@sky-guide/core/hypixel-news/index.js';
+import { collectPosts, writeDraft, checkDraft, cleanBody, fixLinks, textToBody, bodyToText, publicPosts, postSource, STAGES } from '@sky-guide/core/hypixel-news/index.js';
 
 const HOUR = 3600_000;
 const KEEP = 120;        // сколько постов хранить
@@ -20,7 +20,7 @@ export function createHypixelNewsJob(o) {
   const file = o.dataDir ? path.join(o.dataDir, 'hypixel-news.json') : null;
   let st = { posts: [], checkedAt: 0, auto: { day: '', n: 0 } };
   let running = null, lastError = null;
-  if (file) { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (Array.isArray(j.posts)) st = { ...st, ...j }; } catch { /* первого запуска ещё не было */ } }
+  if (file) { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (Array.isArray(j.posts)) st = { ...st, ...j }; for (const p of st.posts) p.source = postSource(p); } catch { /* первого запуска ещё не было */ } }
 
   const save = () => {
     if (!file) return;
@@ -103,7 +103,7 @@ export function createHypixelNewsJob(o) {
   }
 
   const adminPost = p => ({
-    id: p.id, date: p.date, status: p.status, stage: p.stage, srcTitle: p.srcTitle, source: p.source, wikiTitle: p.wikiTitle, skyblock: p.skyblock !== false,
+    id: p.id, date: p.date, status: p.status, stage: p.stage, srcTitle: p.srcTitle, source: postSource(p), wikiTitle: p.wikiTitle, skyblock: p.skyblock !== false,
     ru: p.ru || null, en: p.en || null, ruText: p.ru ? bodyToText(p.ru) : '', enText: p.en ? bodyToText(p.en) : '',
     warnings: p.warnings || [], error: p.error || null, draftedAt: p.draftedAt || null, publishedAt: p.publishedAt || null, chars: String(p.text || '').length,
   });
