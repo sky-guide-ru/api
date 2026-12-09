@@ -43,6 +43,7 @@ import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWat
 import { bazaarFlips, craftFlips, cropProfits, npcPrices } from '@sky-guide/core/analysis/money.js';
 import { iconMeta, getSkin, getTexture, getRender, getAvatar } from '@sky-guide/core/icons.js';
 import { loadPacks, packs } from '@sky-guide/core/packs.js';
+import { syncOfficialPack } from '@sky-guide/core/pack-sync.js';
 import { rarityRu } from '@sky-guide/core/i18n/ru.js';
 import { fillPetLore } from '@sky-guide/core/lib/pet-lore.js';
 import { getItemRu, getLoreRu, getLoreEn, allItems, searchItems, normalizeId, loadFromNeuAsync, translateLore as translateLoreRu, translateLoreLine as translateLoreLineRu } from '@sky-guide/core/items-ru/index.js';
@@ -1243,6 +1244,13 @@ async function main() {
   // Справочник: проверка раз в 30 минут, сборка — когда прошли сутки (первая — через 3 минуты после старта, когда NEU уже загружен)
   // Новости Hypixel: раз в 30 минут смотрим, пора ли проверять вики (сама проверка — раз в 3 часа)
   setTimeout(() => loop(async () => { await hypixelNewsJob.tick(); }, 30 * 60_000, 'новости Hypixel'), 5 * 60_000).unref?.();
+  // Официальный пак Hypixel SkyBlock (иконки новых предметов): проверка выкладки раз в 6 часов, новая — скачивается сама.
+  // Первая проверка через минуту после старта; PACK_SYNC=0 выключает (например, на ПК без сети).
+  if (process.env.PACK_SYNC !== '0') setTimeout(() => loop(async () => {
+    const r = await syncOfficialPack();
+    if (r.updated) { packInfo = loadPacks(); console.log(`[паки] официальный пак Hypixel обновлён (${r.deployId}, ${(r.bytes / 1e6).toFixed(1)} МБ)`); }
+    else if (r.error) console.warn('[паки] официальный пак Hypixel не скачан:', r.error);
+  }, 6 * 3600_000, 'пак Hypixel'), 60_000).unref?.();
   setTimeout(() => loop(async () => { await catalogJob.tick(); }, 30 * 60_000, 'справочник'), 3 * 60_000).unref?.(); // и голоса выборов: снимок раз в 5 минут для тренда и шансов
   // Рейтинг: ники владельца, друзей и скрытых → uuid (повтор каждые 10 минут, пока не получится для всех)
   { const tryBlocked = () => resolveBoardBlocked().then(ok => { if (!ok) setTimeout(tryBlocked, 10 * 60_000).unref?.(); }); tryBlocked(); }
