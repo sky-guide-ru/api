@@ -9,7 +9,7 @@ import { publicSections, sectionMd } from '../seo/render.js';
 const MAX = 60_000; // символов в одном ответе: больше Claude всё равно не нужно за раз
 const NICK = /^[A-Za-z0-9_]{1,16}$/;
 const MODES = ['normal', 'ironman', 'stranded', 'bingo'];
-export const PLAYER_SECTIONS = ['profiles', 'summary', 'plan', 'money', 'gear', 'progress', 'pets', 'map', 'accessories', 'accessories/missing', 'accessories/mechanics',
+export const PLAYER_SECTIONS = ['profiles', 'summary', 'plan', 'route', 'money', 'gear', 'progress', 'pets', 'map', 'accessories', 'accessories/missing', 'accessories/mechanics',
   'networth', 'collections', 'minions', 'museum', 'sacks', 'essence', 'my-items', 'bank', 'bits', 'maxwell', 'guides', 'auctions'];
 const MARKET = { bazaar: '/v1/bazaar', auctions: '/v1/auctions', quotes: '/v1/quotes', trend: '/v1/market/trend/{id}', candles: '/v1/market/candles/{id}', movers: '/v1/market/movers',
   crops: '/v1/market/crops', flips_bazaar: '/v1/flips/bazaar', flips_craft: '/v1/flips/craft', flips_forge: '/v1/flips/forge', flips_npc: '/v1/flips/npc', flips_snipes: '/v1/flips/snipes', greenhouse: '/v1/greenhouse' };
@@ -194,9 +194,9 @@ export function createTools(d) {
     },
     {
       name: 'player', title: 'Профиль игрока по нику',
-      description: 'Разбор профиля игрока Hypixel SkyBlock по нику — те же расчёты, что на сайте (ключ Hypixel остаётся на сервере): profiles — список профилей; summary — сводка; plan — шаги «Что делать»; money — способы заработка под игрока; gear, progress, pets, map; accessories, accessories/missing (чего не хватает, цена, +MP), accessories/mechanics; networth; collections, minions, museum, sacks, essence, my-items, bank, bits, maxwell, guides, auctions (свои лоты).',
+      description: 'Разбор профиля игрока Hypixel SkyBlock по нику — те же расчёты, что на сайте (ключ Hypixel остаётся на сервере): profiles — список профилей; summary — сводка; plan — шаги «Что делать»; route — новый пробный расчёт «Что делать» (направления; focus — одно направление, style); money — способы заработка под игрока; gear, progress, pets, map; accessories, accessories/missing (чего не хватает, цена, +MP), accessories/mechanics; networth; collections, minions, museum, sacks, essence, my-items, bank, bits, maxwell, guides, auctions (свои лоты).',
       inputSchema: { type: 'object', properties: { name: str('Ник Minecraft'), profile: str('Профиль (название, например Apple). Пусто — выбранный в игре'), section: str('Раздел (по умолчанию summary)', { enum: PLAYER_SECTIONS }),
-        cat: str('Для plan: категория шагов'), limit: { type: 'integer', minimum: 1, maximum: 200 }, ...lang }, required: ['name'] },
+        cat: str('Для plan: категория шагов'), focus: str('Для route: направление (combat, mining, farming…)'), style: str('Для route: auto, buy или farm'), max: { type: 'integer', minimum: 1, maximum: 12 }, limit: { type: 'integer', minimum: 1, maximum: 200 }, ...lang }, required: ['name'] },
       async run(a, c) {
         if (!c?.players) return 'Профили игроков через коннектор открыты только владельцу сайта и тем, кому он выдал право «Claude: профили игроков». Справочник, рынок и гайды работают.';
         const name = String(a.name || '').trim();
@@ -206,7 +206,7 @@ export function createTools(d) {
         const prof = encodeURIComponent(String(a.profile || 'selected').slice(0, 40));
         const path = section === 'profiles' ? `/v1/players/${name}/profiles` : `/v1/players/${name}/profiles/${prof}/${section}`;
         const query = {};
-        for (const k of ['cat', 'limit']) if (a[k] != null && a[k] !== '') query[k] = a[k];
+        for (const k of ['cat', 'limit', 'focus', 'style', 'max']) if (a[k] != null && a[k] !== '') query[k] = a[k];
         return `${clip(json(await v1(path, query, a, { label: `${name} ${section}`, caller: c })))}${source(`профиль: Hypixel API через ${d.site()}/?player=${name}`)}`;
       },
     },

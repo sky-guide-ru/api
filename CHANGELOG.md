@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.54 и пробная ручка `/v1/players/:name/profiles/:profile/route` (в коннекторе — раздел `route`): новый расчёт «Что делать» на графе справочника, одно направление за раз. Страница сайта не меняется.
+- EN: core 0.5.54 and a trial endpoint `/v1/players/:name/profiles/:profile/route` (connector section `route`): the new graph-based plan, one direction at a time. The site page is unchanged.
+
 - RU: «API и правила» (RU/EN) и описание API: ключи — только официальным продуктам и сервисам Sky Guide (в том числе доверенных разработчиков с одобрения сайта), без «выдаёт владелец» и «ключ личный»; за нарушения — «доступ может быть ограничен».
 - EN: API terms (RU/EN) and API docs: keys only for official Sky Guide products and services; dropped "issued by the owner" and "a key is personal".
 
