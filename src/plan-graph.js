@@ -3,6 +3,7 @@
 // и пересборку справочника или новый тег core переживают. Каждое сохранение и откат — запись в истории со снимком слоя.
 import fs from 'node:fs';
 import path from 'node:path';
+import { HOWTO_ACTIONS } from '@sky-guide/core/plan/actions.js';
 
 const KEEP = 200;       // сколько записей истории хранить
 const MAX_EDITS = 2000; // больше правок в одном слое не принимаем
@@ -44,7 +45,7 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   function snapshot() {
     const graph = core.mergeGraph(core.BASE, st.overlay);
     return {
-      rev: st.rev, base: core.BASE, overlay: st.overlay, graph, nodes: core.describeAll(), errors: broken || [],
+      rev: st.rev, base: core.BASE, overlay: st.overlay, graph, nodes: core.describeAll(), actions: [...HOWTO_ACTIONS], errors: broken || [],
       unverified: graph.requires.filter(r => !r.checked).map(r => ({ to: r.to, note: r.note || r.src })),
     };
   }
