@@ -9,7 +9,7 @@ export function mountPlanView(app, { getView }) {
       const v = await getView(req);
       if (!v?.member) return res.status(404).json({ error: 'Нет профиля' });
       const ctx = makeCtx(v.member, v.analysis?.acc, v.analysis?.gear, {});
-      res.set('Cache-Control', 'no-store').json(corePlan.planView(ctx, { style: String(req.query.style || 'auto'), max: Math.min(+req.query.max || 6, 12) }));
+      res.set('Cache-Control', 'no-store').json(corePlan.planView(ctx, { style: String(req.query.style || 'auto'), max: Math.min(+req.query.max || 6, 12), legacy: v.analysis?.roadmap || [] }));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 }
