@@ -202,32 +202,3 @@ test('llms.txt и llms-full.txt на английском: ссылки на /en
   assert.ok(!/[А-Яа-яЁё]/.test(en.replace('Русская версия', '')), 'в английском оглавлении нет русского текста');
   assert.ok(full.includes(`URL: ${O}/en/guides/fishing`) && full.length > 10_000);
 });
-
-test('мобы, NPC и острова: свои страницы с фактами, слабые — noindex, отдельная часть карты сайта', () => {
-  const mob = { id: 'TEST_BOSS', name: 'Test Boss', level: 50, type: 'boss', island: { id: 'hub', name: 'Hub' }, reward: { coins: 10, combatXp: 100 }, warps: ['hub'],
-    drops: [{ item: { id: 'HYPERION', name: 'Hyperion' }, chance: 0.0012 }, { item: { id: 'NOPE_ITEM', name: 'Nope', count: 4 }, chance: 1 }] };
-  const npc = { id: 'SHOP_NPC', name: 'Shopkeeper', island: { id: 'hub', name: 'Hub' }, pos: { x: 1, y: 2, z: 3 }, shopCount: 3, shop: [{ group: null, items: [{ item: { id: 'HYPERION', name: 'Hyperion' }, coins: 1500, inputs: [] }] }] };
-  const island = { id: 'hub', name: 'Hub', souls: 81, mobCount: 1, warps: [{ warp: 'hub' }], mobGroups: [{ group: 'boss', mobs: [{ id: 'TEST_BOSS', name: 'Test Boss', level: 50 }, { id: 'WEAK', name: 'Weak', level: 1 }] }], npcs: [{ id: 'SHOP_NPC', name: 'Shopkeeper', shop: 3 }] };
-  const s = createSeo({
-    guides: () => [], items: { all: allItems, get: getItemRu, lore: getLoreRu },
-    world: { mobs: () => [['TEST_BOSS', 'Test Boss', 50, 'hub', 'Hub', 3, 'boss'], ['WEAK', 'Weak', 1, 'hub', 'Hub', 1, 'mob']], mob: id => (id === 'TEST_BOSS' ? mob : id === 'WEAK' ? { ...mob, id: 'WEAK', name: 'Weak' } : null),
-      npcs: () => [['SHOP_NPC', 'Shopkeeper', 'hub', 'Hub', 3, 0]], npc: id => (id === 'SHOP_NPC' ? npc : null), islands: () => [{ id: 'hub', name: 'Hub', mobs: 2, npcs: 1 }, { name: 'No id', mobs: 5, npcs: 0 }], island: id => (id === 'hub' ? island : null) },
-  });
-  const m = s.pageFor('/mob/TEST_BOSS');
-  assert.ok(m.body.includes('<h1>Test Boss</h1>') && m.body.includes('0.12%') && m.body.includes('href="/item/HYPERION"') && m.body.includes('href="/island/hub"'));
-  assert.ok(!m.body.includes('/item/NOPE_ITEM') && m.body.includes('Nope ×4'), 'на несуществующую карточку ссылки нет');
-  assert.equal(m.noindex, false);
-  assert.equal(m.jsonld[0].mainEntity.additionalProperty.find(p => p.name === 'Уровень').value, 50);
-  assert.equal(s.pageFor('/mob/WEAK').noindex, true, 'моб с одной строкой дропа — не в поиск');
-  assert.equal(s.pageFor('/mob/NOPE'), null);
-  const en = s.pageFor('/npc/SHOP_NPC', 'en');
-  assert.ok(en.body.includes('What Shopkeeper sells') && en.body.includes('href="/en/item/HYPERION"') && en.body.includes('1,500 coins'));
-  assert.ok(!/[А-Яа-яЁё]/.test(en.title + en.description + en.body.replace(/<nav>.*<\/nav>/, '')), 'английская страница без русского текста');
-  const i = s.pageFor('/island/hub');
-  assert.ok(i.body.includes('href="/mob/TEST_BOSS"') && !i.body.includes('href="/mob/WEAK"') && i.body.includes('href="/npc/SHOP_NPC"'));
-  assert.equal(i.jsonld[0].mainEntity['@type'], 'Place');
-  const map = s.sitemapPart(O, 'world');
-  assert.ok(map.includes(`<loc>${O}/mob/TEST_BOSS</loc>`) && map.includes(`<loc>${O}/en/island/hub</loc>`) && !map.includes('WEAK') && !map.includes('undefined'));
-  assert.ok(s.sitemap(O).includes('sitemap-world.xml') && s.pageFor('/wiki').body.includes('href="/island/hub"'));
-  assert.equal(seo.sitemapPart(O, 'world'), null, 'без справочника части карты нет');
-});

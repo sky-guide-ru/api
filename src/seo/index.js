@@ -6,14 +6,13 @@
 import { SECTIONS, HOME, GUIDE_DESCRIPTIONS, ITEM_SKIP, ITEM_THIN, WIKI_LINK_GROUPS, SITE_NAME } from './pages.js';
 import { plainNews } from '@sky-guide/core/news/links.js';
 import { getTranslator, inLang, translateDeep } from '@sky-guide/core/i18n/lang.js';
-import { esc, publicSections, sectionHtml, sectionMd, itemParts, worldParts } from './render.js';
+import { esc, publicSections, sectionHtml, sectionMd, itemParts } from './render.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
 
 export const INDEXNOW_KEY = process.env.INDEXNOW_KEY || '00000000000000000000000000000000';
 const TTL = 10 * 60_000;
 const ID_RE = /^[A-Za-z0-9_;:\-.]{1,80}$/;
 const ITEMS_TTL = 60 * 60_000;
-const WORLD_MIN_ROWS = 3;
 const GUIDE_ITEM_LINKS = 60, WIKI_GROUP_LINKS = 40, ITEM_RELATED_LINKS = 24;
 // Уровни одного и того же: книга чар «;5», питомец по редкости «;4», миньон «_GENERATOR_11»
 const TIER_RE = /^(.*?)(?:;(\d+)|(_GENERATOR)_(\d+))$/;
@@ -76,30 +75,6 @@ export function createSeo(deps) {
     }
     return itemCache;
   };
-  // Мобы, NPC и острова из вики (deps.world). В поиск идут страницы с фактами: моб с дропом и NPC с магазином от трёх строк
-  // (страница из одной строки — та же слабая карточка, что забивала очередь обхода), остров с мобами или NPC.
-  const WORLD = { mob: ['mobs', 'mob', m => m[5] >= WORLD_MIN_ROWS], npc: ['npcs', 'npc', n => n[4] >= WORLD_MIN_ROWS], island: ['islands', 'island', i => i.mobs + i.npcs > 0] };
-  let worldCache = { at: -Infinity, ids: { mob: new Set(), npc: new Set(), island: new Set() } };
-  const worldIds = () => {
-    if (deps.world && (clock() - worldCache.at > ITEMS_TTL || !worldCache.ids.island.size)) {
-      const ids = {};
-      for (const [kind, [list, , ok]] of Object.entries(WORLD)) {
-        let all = [];
-        try { all = deps.world[list]() || []; } catch { /* справочник ещё собирается */ }
-        ids[kind] = new Set(all.filter(ok).map(x => x.id || x[0]).filter(id => id && ID_RE.test(id)));
-      }
-      worldCache = { at: clock(), ids };
-    }
-    return worldCache.ids;
-  };
-  const worldLink = (kind, id) => (kind === 'item' ? (indexable().ids.has(id) ? itemPath(id) : null) : worldIds()[kind]?.has(id) ? `/${kind}/${encodeURIComponent(id)}` : null);
-  const islandLinks = en => {
-    if (!deps.world) return '';
-    let list = [];
-    try { list = deps.world.islands() || []; } catch { return ''; }
-    const rows = list.filter(i => worldIds().island.has(i.id)).map(i => `<li><a href="/island/${encodeURIComponent(i.id)}">${esc(i.name)}</a></li>`);
-    return rows.length ? `<h2>${en ? 'Islands, mobs and NPCs' : 'Острова, мобы и NPC'}</h2><ul>${rows.join('')}</ul>` : '';
-  };
   const itemName = (it, en) => (en ? it.nameEn : it.nameRu && it.nameRu !== it.nameEn ? `${it.nameRu} (${it.nameEn})` : it.nameEn);
   const itemLinks = (ids, en, max) => {
     const { ids: ok } = indexable(), seen = new Set(), out = [];
@@ -159,7 +134,7 @@ export function createSeo(deps) {
     if (sec) {
       let extra = '';
       if (sec.page === 'guides') extra = guideLinks();
-      if (sec.page === 'wiki') extra = wikiLinks(lang === 'en') + islandLinks(lang === 'en');
+      if (sec.page === 'wiki') extra = wikiLinks(lang === 'en');
       // Перевод — по исходной строке со ссылками (так она лежит в словаре), ссылки убираются уже после
       const T = x => (lang === 'en' ? getTranslator().tr(x) : x);
       if (sec.page === 'news') extra = news.slice(0, 30).map(e => tx`<article><h2>${esc(plainNews(T(e.title)))}</h2><p><time datetime="${esc(e.date)}">${esc(e.date)}</time></p><ul>${e.items.map(i => tx`<li>${esc(plainNews(T(i)))}</li>`).join('')}</ul></article>`).join('');
@@ -208,26 +183,6 @@ export function createSeo(deps) {
         }, crumbs([['Главная', '/'], ['Вики', '/wiki'], [name, path]])],
       };
     }
-    m = /^\/(mob|npc|island)\/([^/]+)$/.exec(p);
-    if (m && deps.world && ID_RE.test(m[2])) {
-      const kind = m[1], en = lang === 'en';
-      let data = null;
-      try { data = deps.world[WORLD[kind][1]](m[2]); } catch { /* справочник ещё собирается */ }
-      if (!data) return null;
-      const path = `/${kind}/${encodeURIComponent(data.id)}`;
-      const { name, html, description, facts } = worldParts(kind, data, lang, worldLink);
-      const label = { mob: ['моб', 'mob'], npc: ['NPC', 'NPC'], island: ['остров', 'island'] }[kind][en ? 1 : 0];
-      return {
-        noindex: !worldIds()[kind].has(data.id),
-        path, page: 'wiki', world: kind, title: en ? `${name} — Hypixel SkyBlock ${label}` : tx`${name} — ${label} в Hypixel SkyBlock`, description, ogType: 'article',
-        body: `<article>${html}</article>${nav()}`,
-        jsonld: [{
-          '@type': 'WebPage', name, description, inLanguage: en ? 'en' : 'ru', url: path, isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: '/' },
-          about: { '@type': 'VideoGame', name: 'Hypixel SkyBlock' },
-          mainEntity: { '@type': kind === 'island' ? 'Place' : 'Thing', name, description, additionalProperty: facts.map(([k, v]) => ({ '@type': 'PropertyValue', name: k, value: v })) },
-        }, crumbs([['Главная', '/'], ['Вики', '/wiki'], [name, path]])],
-      };
-    }
     return null;
   }
 
@@ -249,12 +204,11 @@ export function createSeo(deps) {
   const pageUrls = () => [{ path: '/', freq: 'daily', pri: '1.0' }, ...SECTIONS.map(s => ({ path: s.path, freq: 'daily', pri: '0.8' })),
     ...guides().map(g => ({ path: `/guides/${g.id}`, freq: 'weekly', pri: '0.9' }))].map(u => ({ ...u, lastmod }));
   const itemUrls = () => indexable().list.map(it => ({ path: itemPath(it.id), freq: 'weekly', pri: '0.5' }));
-  const worldUrls = () => Object.entries(worldIds()).flatMap(([kind, ids]) => [...ids].map(id => ({ path: `/${kind}/${encodeURIComponent(id)}`, freq: 'weekly', pri: kind === 'island' ? '0.7' : '0.5' })));
-  const urls = () => [...pageUrls(), ...worldUrls(), ...itemUrls()];
+  const urls = () => [...pageUrls(), ...itemUrls()];
 
   // Карта сайта из двух файлов: разделы с гайдами и карточки предметов. Гайдов три десятка, и в одном файле
   // с тысячами карточек робот добирался до них неделями. /sitemap.xml — оглавление.
-  const SITEMAP_PARTS = { pages: pageUrls, ...(deps.world ? { world: worldUrls } : {}), items: itemUrls };
+  const SITEMAP_PARTS = { pages: pageUrls, items: itemUrls };
   function sitemap(origin) {
     const row = name => tx`  <sitemap><loc>${esc(`${origin}/sitemap-${name}.xml`)}</loc>${lastmod ? tx`<lastmod>${lastmod}</lastmod>` : ''}</sitemap>`;
     return tx`<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${Object.keys(SITEMAP_PARTS).map(row).join('\n')}\n</sitemapindex>\n`;
