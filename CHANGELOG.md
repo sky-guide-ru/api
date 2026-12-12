@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.60 — слееры: долгий бой без запаса живучести оценивается «тяжело»; в `obtain` пробной ручки `route` раскрыт состав крафта и Forge, способ выбирается по карману.
+- EN: core 0.5.60 — slayers: a long fight without a survivability margin is rated “hard”; `obtain` in the trial `route` endpoint lists craft and Forge ingredients and picks an affordable method.
+
 - RU: core 0.5.59 — расчёт силы по слеерам выбирает оружие под босса по фактам справочника (луки там, где босс принимает стрелы; Ferocity по Voidgloom вне щита ÷4), в гайдах слееров блок «Чем бить», пробная ручка `route` отдаёт `slayers` (готовность по тирам).
 - EN: core 0.5.59 — slayer readiness picks the weapon per boss from catalog facts (bows where the boss takes arrows; Voidgloom Ferocity ÷4 outside the shield), slayer guides get a “What to hit it with” block, the trial `route` endpoint returns `slayers` (per-tier readiness).
 
