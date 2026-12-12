@@ -17,7 +17,7 @@ import path from 'node:path';
 import express from 'express';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
-import { createRoleStore, PERMS, COLORS } from './roles.js';
+import { createRoleStore, PERMS, COLORS, SECTIONS, OWNER_ONLY, permSummary } from './roles.js';
 import { createUserStore, generatePassword, MIN_PASSWORD, validNick, fixNick, cleanPastedPassword } from './users.js';
 import { isEn } from '@sky-guide/core/i18n/lang.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
@@ -148,8 +148,8 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     const u = w.u, admin = u.role === 'admin', have = roles.permsOf(u.roles);
     const can = p => admin || have.has(p);
     // viewer — как раньше: смотрит только «Сервер», без советчика
-    return { name: u.name, role: u.role, admin, viewer: !admin && have.has('server.view') && !have.has('advisor.use'),
-      perms: admin ? PERMS.map(p => p.id) : [...have], planEditor: can('plan.edit'), serverView: can('server.view'), advisor: admin || (!u.publicAccount && have.has('advisor.use')),
+    return { name: u.name, role: u.role, admin, viewer: !admin && ['server.status', 'server.visits', 'server.errors'].some(p => have.has(p)) && !have.has('advisor.use'),
+      perms: admin ? PERMS.map(p => p.id) : [...have], planEditor: can('plan.edit'), serverView: ['server.status', 'server.visits', 'server.errors', 'server.hypixel'].some(can), advisor: admin || (!u.publicAccount && have.has('advisor.use')),
       roleTags: admin ? [] : roles.list().filter(r => (u.roles || []).includes(r.id)).map(r => ({ name: r.name, color: r.color })), owner: !u.publicAccount && users.isOwner(u.name), ...(u.publicAccount ? { uuid: u.uuid, publicAccount: true } : {}), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
   };
 
@@ -583,6 +583,18 @@ const CSS = FONT_FACES + `
   label.opt{display:flex;gap:12px;align-items:flex-start;margin:0;padding:10px 12px;border:1px solid var(--card-b);border-radius:10px;background:var(--card);cursor:pointer;font-size:14px;color:var(--text);font-weight:600}
   label.opt:hover{border-color:var(--line2)}label.opt input{width:auto;margin-top:3px;flex:none;accent-color:var(--accent)}
   label.opt small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:2px}
+  .psec-list{display:grid;gap:6px;margin-top:6px}
+  .psec{border:1px solid var(--card-b);border-radius:10px;background:var(--card)}
+  .psec>summary,.psum{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;cursor:pointer;list-style:none;font-size:14px}
+  .psec>summary::-webkit-details-marker{display:none}.psec>summary b::before{content:'▸';display:inline-block;width:14px;color:var(--muted);transition:transform .15s}.psec[open]>summary b::before{transform:rotate(90deg)}
+  .pcount{font-size:12px;color:var(--muted);white-space:nowrap}.pcount.on{color:var(--accent)}
+  .prows{border-top:1px solid var(--card-b);padding:4px 0}
+  .prow{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 12px 7px 26px;cursor:pointer;font-size:13.5px;color:var(--text);font-weight:600}
+  .prow:hover{background:rgba(255,255,255,.025)}.prow input{width:17px;height:17px;margin:2px 0 0;flex:none;accent-color:var(--accent)}
+  .prow small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:1px;line-height:1.35}
+  .prow.lock{cursor:default;opacity:.75}.prow.lock:hover{background:none}.plock{width:17px;flex:none;text-align:center;font-size:12px;margin-top:1px}
+  .prow.lock b{font-weight:500}.prow.lock small{color:var(--gold)}
+  .owner-all .psum{cursor:default}.owner-all .prow.lock{opacity:.8}
   .chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;margin-left:6px;background:rgba(255,255,255,.07);color:var(--text2)}
   .chip.ok{background:rgba(98,209,75,.15);color:#b7efab}.chip.wait{background:rgba(255,210,90,.14);color:var(--gold)}.chip.admin{background:rgba(255,210,90,.18);color:var(--gold)}
   .muted{color:var(--muted);font-size:12px}
@@ -596,7 +608,7 @@ const CSS = FONT_FACES + `
 `;
 
 // Кнопка формы нажимается один раз: двойной клик не отправляет форму дважды
-const ONCE = `document.addEventListener('submit',e=>{const b=e.target.querySelector('button[type=submit]');if(e.defaultPrevented||!b)return;if(b.dataset.sent){e.preventDefault();return}b.dataset.sent=1;setTimeout(()=>{b.style.opacity='.6'},0);setTimeout(()=>{delete b.dataset.sent;b.style.opacity=''},8000)});`;
+const ONCE = `document.addEventListener('change',e=>{const t=e.target;if(!t.matches('.psec-list input'))return;const f=t.closest('.psec-list');if(t.checked&&t.dataset.needs){const b=f.querySelector('input[value="'+t.dataset.needs+'"]');if(b)b.checked=true}if(!t.checked)f.querySelectorAll('input[data-needs="'+t.value+'"]').forEach(x=>{x.checked=false});f.querySelectorAll('.psec').forEach(d=>{const all=d.querySelectorAll('input').length,n=d.querySelectorAll('input:checked').length,c=d.querySelector('.pcount');if(c&&all){c.textContent=n?n+' из '+all:'нет прав';c.classList.toggle('on',!!n)}})});document.addEventListener('submit',e=>{const b=e.target.querySelector('button[type=submit]');if(e.defaultPrevented||!b)return;if(b.dataset.sent){e.preventDefault();return}b.dataset.sent=1;setTimeout(()=>{b.style.opacity='.6'},0);setTimeout(()=>{delete b.dataset.sent;b.style.opacity=''},8000)});`;
 
 export function shell(title, body, { wide = false, script = '' } = {}) {
   return tx`<!doctype html><html lang="ru"><head><meta charset="utf-8">
@@ -678,8 +690,12 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
   const roleById = new Map(roleList.map(r => [r.id, r]));
   const pill = r => `<span class="pill" style="--c:${esc(r.color)}">${esc(r.name)}</span>`;
   const rolePills = ids => ((ids || []).map(id => roleById.get(id)).filter(Boolean).map(pill).join('') || '<span class="muted">без ролей: обычные возможности игрока</span>');
-  const roleBoxes = (ids, name = 'roles') => `<div class="opts">${roleList.map(r => `<label class="opt"><input type="checkbox" name="${name}" value="${esc(r.id)}"${(ids || []).includes(r.id) ? ' checked' : ''}><span>${pill(r)}<small>${r.perms.length ? esc(r.perms.map(p => PERMS.find(x => x.id === p)?.title).filter(Boolean).join(', ')) : 'Без особых прав'}</small></span></label>`).join('')}</div>`;
-  const permBoxes = ids => `<div class="opts">${PERMS.map(p => `<label class="opt"><input type="checkbox" name="perms" value="${p.id}"${(ids || []).includes(p.id) ? ' checked' : ''}><span>${esc(p.title)}<small>${esc(p.desc)}</small></span></label>`).join('')}</div>`;
+  const roleBoxes = (ids, name = 'roles') => `<div class="opts">${roleList.map(r => `<label class="opt"><input type="checkbox" name="${name}" value="${esc(r.id)}"${(ids || []).includes(r.id) ? ' checked' : ''}><span>${pill(r)}<small>${r.perms.length ? esc(permSummary(r.perms).join(' · ')) : 'Без особых прав'}</small></span></label>`).join('')}</div>`;
+  // Права роли — по разделам, каждое на одно действие. Раздел с выданными правами открыт; внизу раздела — что только у владельца
+  const permBoxes = ids => { const has = new Set(ids || []); return `<div class="psec-list">${SECTIONS.map(sec => { const n = sec.perms.filter(p => has.has(p.id)).length; return tx`<details class="psec"${n ? ' open' : ''}><summary><b>${esc(sec.title)}</b><span class="pcount${n ? ' on' : ''}">${n ? `${n} из ${sec.perms.length}` : 'нет прав'}</span></summary>
+    <div class="prows">${sec.perms.map(p => `<label class="prow"><input type="checkbox" name="perms" value="${p.id}"${has.has(p.id) ? ' checked' : ''}${p.needs ? ` data-needs="${p.needs}"` : ''}><span><b>${esc(p.title)}</b><small>${esc(p.desc)}</small></span></label>`).join('')}
+    ${(sec.owner || []).map(o => `<div class="prow lock"><span class="plock">🔒</span><span><b>${esc(o)}</b><small>только владелец</small></span></div>`).join('')}</div></details>`; }).join('')}
+    <div class="psec owner-all"><div class="psum"><b>Только владелец</b><span class="pcount">ни одной ролью</span></div><div class="prows">${OWNER_ONLY.map(o => `<div class="prow lock"><span class="plock">🔒</span><span><b>${esc(o)}</b></span></div>`).join('')}</div></div></div>`; };
 
   // Discord-вход того, у кого уже есть аккаунт сайта (тот же ник Minecraft), — не отдельный человек: показываем внутри его карточки
   const linkKey = n => String(n || '').toLowerCase();
@@ -735,10 +751,10 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
       </div></div></details>` : '<p class="muted">Пока никто не входил через Discord.</p>'}</div>
 
     <div><h2>Роли</h2>
-    <p>Роль — название, цвет и набор прав, как на сервере Discord. Откат чужих правок, аккаунты и роли, ключи и настройки сервера остаются только у владельца.</p>
+    <p>Роль — название, цвет и набор прав, как на сервере Discord. Каждое право — одно действие в разделе: человек видит только те плитки, пункты меню и кнопки, на которые есть право. Секреты (ключ Hypixel, ключи API, токены, аккаунты и роли) не выдаются никакой ролью.</p>
     <div class="users">${roleList.map((r, i) => tx`
       <details class="p"><summary><span class="dot" style="--c:${esc(r.color)}">●</span>
-        <div>${pill(r)}${r.builtin ? '<span class="chip">готовая</span>' : ''}<div class="muted" style="margin-top:4px">${r.perms.length ? esc(r.perms.map(p => PERMS.find(x => x.id === p)?.title).filter(Boolean).join(', ')) : 'Без особых прав'}</div></div>
+        <div>${pill(r)}${r.builtin ? '<span class="chip">готовая</span>' : ''}<div class="muted" style="margin-top:4px">${r.perms.length ? esc(permSummary(r.perms).join(' · ')) : 'Без особых прав'}</div></div>
         <span class="muted">${users.filter(u => (u.roles || []).includes(r.id)).length + players.filter(a => (a.roles || []).includes(r.id)).length} чел.</span></summary>
         <div class="in"><form method="post" action="/account/roles/update" id="rf${i}"><input type="hidden" name="id" value="${esc(r.id)}">
           <div class="row" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><div style="flex:1 1 200px"><label>Название</label><input name="name" value="${esc(r.name)}" maxlength="30" required></div><div><label>Цвет</label><input type="color" name="color" value="${esc(r.color)}"></div></div>
