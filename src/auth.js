@@ -19,8 +19,6 @@ import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { createRoleStore, PERMS, COLORS, SECTIONS, OWNER_ONLY, permSummary, SERVER_VIEW } from './roles.js';
 
-/** Какие права действуют у игрока, вошедшего через Discord */
-const DISCORD_PERMS = new Set(['claude.players']);
 import { createUserStore, generatePassword, MIN_PASSWORD, validNick, fixNick, cleanPastedPassword } from './users.js';
 import { isEn } from '@sky-guide/core/i18n/lang.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
@@ -132,7 +130,7 @@ export function createAuth(env = process.env, o = {}) {
   }
   // l: 1 — вход с самого ПК без пароля: в интерфейсе «Выйти» там ничего не делает, поэтому его прячем
 // x — права из ролей (для меню и страниц; настоящая проверка всё равно на сервере)
-const cookiePerms = u => [...roles.permsOf(u.roles)].filter(p => !u.publicAccount || DISCORD_PERMS.has(p));
+const cookiePerms = u => [...roles.permsOf(u.roles)];
 const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(u.role !== 'admin' && cookiePerms(u).length ? { x: cookiePerms(u) } : {}), ...(u.publicAccount ? { u: u.uuid, d: 1 } : {}), ...(local ? { l: 1 } : {}) }));
   function loginCookies(req, u) {
     return [cookieParts(req, COOKIE, makeToken(u)), cookieParts(req, ME_COOKIE, meValue(u), { httpOnly: false })];
@@ -149,8 +147,9 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     return null;
   }
   const view = (w) => {
-    // Игроку из Discord (вход без пароля сайта) права разделов владельца не действуют: только «Профили игроков в Claude»
-    const u = w.u, admin = u.role === 'admin', all = roles.permsOf(u.roles), have = u.publicAccount ? new Set([...all].filter(p => DISCORD_PERMS.has(p))) : all;
+    // Игроку из Discord по умолчанию ролей нет; права дают только роли, которые выдал владелец («Доверенные» на /account).
+    // Советчик ИИ им всё равно закрыт: лимит расходов есть только у аккаунтов сайта.
+    const u = w.u, admin = u.role === 'admin', have = roles.permsOf(u.roles);
     const can = p => admin || have.has(p);
     // viewer — как раньше: смотрит только «Сервер», без советчика
     return { name: u.name, role: u.role, admin, viewer: !admin && SERVER_VIEW.some(p => have.has(p)) && !have.has('advisor.use'),
@@ -712,6 +711,15 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
   const linkedOf = u => players.filter(a => linkKey(a.name) === linkKey(u.name));
   const discordOnly = players.filter(a => !siteNames.has(linkKey(a.name)));
   const discordWhen = a => tx`впервые: ${a.firstAt ? when(a.firstAt) : 'до 13 дек'} · последний вход: ${when(a.lastAt)}`;
+  // Выдал роль игроку из Discord — он уже «Доверенный», отдельный блок над остальными
+  const trusted = discordOnly.filter(a => (a.roles || []).length), plain = discordOnly.filter(a => !(a.roles || []).length);
+  const discordCard = a => tx`
+      <details class="p"><summary><img src="${head(a.name)}" alt="">
+        <div><b>${esc(a.name)}</b><div class="muted" style="margin-top:2px">Discord: ${esc(a.username)}${a.verified ? ' · подтверждён на сервере Discord' : ''}</div><div class="pills">${rolePills(a.roles)}</div></div>
+        <span class="muted">${when(a.lastAt)}</span></summary>
+        <div class="in"><p class="muted" style="margin:12px 0 0">Вход на сайт через Discord · ${discordWhen(a)}</p>
+          <form method="post" action="/account/players/roles"><input type="hidden" name="id" value="${esc(a.discordId)}">
+          <label>Роли</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit">Сохранить</button></div></form></div></details>`;
   const list = users ? tx`
     <div><h2>Аккаунты сайта</h2>
     <p>Свои люди с ником и паролем сайта: друг входит с паролем, который ты ему выдашь. Права дают роли: у человека их может быть несколько, права складываются.</p>
@@ -747,16 +755,14 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
         <div class="actions"><button type="submit">Создать</button></div>
       </form></div></details>
 
+    <h2>Доверенные</h2>
+    <p>Игроки из Discord, которым ты выдал роль. Не друзья с паролем сайта: входят через Discord, а права у них ровно те, что дают их роли. Снимешь все роли — человек вернётся в «Игроки через Discord».</p>
+    ${trusted.length ? tx`<div class="users">${trusted.map(discordCard).join('')}</div>` : '<p class="muted">Пока никого. Выдай роль игроку из списка ниже — он переместится сюда.</p>'}
+
     <h2>Игроки через Discord</h2>
-    <p>Посетители сайта, которые вошли кнопкой «Войти через Discord» и подтвердили ник в Hypixel. Это обычные игроки: видят свой профиль, без особых прав, пока ты не дашь роль. Появляются здесь после первого входа на сайт; одна только проверка в канале Discord сюда не добавляет.</p>
-    ${discordOnly.length ? tx`<details class="p"${discordOnly.length <= 5 ? ' open' : ''}><summary><span class="dot" style="--c:#5865f2">●</span><div><b>Всего: ${discordOnly.length}</b><div class="muted">Ник Minecraft, имя в Discord, когда входил</div></div><span></span></summary>
-      <div class="in"><div class="users">${discordOnly.map(a => tx`
-      <details class="p"><summary><img src="${head(a.name)}" alt="">
-        <div><b>${esc(a.name)}</b><div class="muted" style="margin-top:2px">Discord: ${esc(a.username)}${a.verified ? ' · подтверждён на сервере Discord' : ''}</div><div class="pills">${rolePills(a.roles)}</div></div>
-        <span class="muted">${when(a.lastAt)}</span></summary>
-        <div class="in"><p class="muted" style="margin:12px 0 0">Вход на сайт через Discord · ${discordWhen(a)}</p>
-          <form method="post" action="/account/players/roles"><input type="hidden" name="id" value="${esc(a.discordId)}">
-          <label>Роли</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit">Сохранить</button></div></form></div></details>`).join('')}
+    <p>Посетители сайта, которые вошли кнопкой «Войти через Discord» и подтвердили ник в Hypixel. По умолчанию у них ничего нет, кроме своего профиля. Появляются здесь после первого входа на сайт; одна только проверка в канале Discord сюда не добавляет.</p>
+    ${plain.length ? tx`<details class="p"${plain.length <= 5 ? ' open' : ''}><summary><span class="dot" style="--c:#5865f2">●</span><div><b>Всего: ${plain.length}</b><div class="muted">Ник Minecraft, имя в Discord, когда входил</div></div><span></span></summary>
+      <div class="in"><div class="users">${plain.map(discordCard).join('')}
       </div></div></details>` : '<p class="muted">Пока никто не входил через Discord.</p>'}</div>
 
     <div><h2>Роли</h2>

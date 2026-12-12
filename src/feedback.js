@@ -242,8 +242,8 @@ export function mountFeedbackRoutes(app, { express, feedback, clientIp = req => 
   });
   // Скриншоты читаются с диска: не больше 120 в минуту с одного адреса
   const shots = createRateLimiter({ max: 120, windowMs: 60_000 });
-  const shotLimit = (req, res, next) => { const wait = shots.hit(clientIp(req)); if (!wait) return next(); res.set('Retry-After', String(wait)); return res.status(429).json({ error: 'Слишком часто, подожди немного' }); };
-  app.get('/api/admin/feedback/:id/shot', shotLimit, need('feedback.read'), (req, res) => {
+  const shotRateLimit = (req, res, next) => { const wait = shots.hit(clientIp(req)); if (!wait) return next(); res.set('Retry-After', String(wait)); return res.status(429).json({ error: 'Слишком часто, подожди немного' }); };
+  app.get('/api/admin/feedback/:id/shot', shotRateLimit, need('feedback.read'), (req, res) => {
     const p = feedback.shotFile(req.params.id);
     if (!p || !fs.existsSync(p)) return res.status(404).end();
     res.set('Cache-Control', 'private, max-age=3600').sendFile(p);
