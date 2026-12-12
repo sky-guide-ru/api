@@ -122,7 +122,25 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
     };
   }
 
-  return { snapshot, check, draft, save, rollback, history, preview };
+  /** ✓/✕ всех нод на профиле (с кандидатом слоя или без него): выполнено, можно сейчас, что мешает, сколько есть из нужного */
+  function states(raw, view, { by } = {}) {
+    const c = raw === undefined ? { overlay: st.overlay, errors: [] } : check(raw, by);
+    if (c.errors.length) return { ok: false, errors: c.errors };
+    const m = view?.member;
+    if (!m) return { ok: false, errors: ['Нет профиля'] };
+    const ctx = makeCtx(m, view.analysis?.acc, view.analysis?.gear, {});
+    const out = {};
+    try {
+      apply(c.overlay);
+      for (const n of core.describeAll()) {
+        const x = core.statusOf(ctx, n.id);
+        out[n.id] = { done: x.done, ready: x.ready, have: x.have, need: x.need, blockers: x.blockers };
+      }
+    } finally { apply(st.overlay); }
+    return { ok: true, player: view.player?.name || null, states: out };
+  }
+
+  return { snapshot, check, draft, states, save, rollback, history, preview };
 }
 
 export function mountPlanGraph(app, { express, requireAdmin, graph, viewFor, whoami = () => 'владелец' }) {
@@ -137,6 +155,13 @@ export function mountPlanGraph(app, { express, requireAdmin, graph, viewFor, who
     try {
       const view = await viewFor(req, req.body?.player ? String(req.body.player).slice(0, 40) : '');
       const r = graph.preview(req.body?.overlay, view, { by: whoami(req) });
+      return r.ok ? nc(res).json(r) : fail(res, r);
+    } catch (e) { return fail(res, { status: 500, errors: [e.message] }); }
+  });
+  app.post('/api/admin/plan-graph/states', requireAdmin, json, async (req, res) => {
+    try {
+      const view = await viewFor(req, req.body?.player ? String(req.body.player).slice(0, 40) : '');
+      const r = graph.states(req.body?.overlay, view, { by: whoami(req) });
       return r.ok ? nc(res).json(r) : fail(res, r);
     } catch (e) { return fail(res, { status: 500, errors: [e.message] }); }
   });

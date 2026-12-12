@@ -91,3 +91,12 @@ test('черновик: описание ноды из слоя видно до 
   assert.notEqual(g.snapshot().nodes.find(x => x.id === 'floor:F0').title.ru, 'Вход в Catacombs');
   assert.equal(g.snapshot().rev, 0);
 });
+
+test('✓/✕ на профиле: у новичка Combat 15 не выполнен, у ноды видно «есть 12 из 15»', () => {
+  const { g } = make();
+  const m = newbieMember(); m.skills.combat.level = 12;
+  const r = g.states(undefined, { member: m, analysis: {}, player: { name: 'Новичок' } });
+  assert.equal(r.ok, true);
+  assert.deepEqual([r.states['skill:combat:15'].done, r.states['skill:combat:15'].have, r.states['skill:combat:15'].need], [false, 12, 15]);
+  assert.deepEqual(r.states['floor:F0'].blockers, ['skill:combat:15']);
+});

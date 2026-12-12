@@ -98,6 +98,7 @@
 - `POST /api/admin/plan-graph/check`
 - `POST /api/admin/plan-graph/preview`
 - `POST /api/admin/plan-graph/rollback`
+- `POST /api/admin/plan-graph/states`
 - `PUT /api/admin/discord/feature/:id`
 - `PUT /api/admin/discord/guild`
 - `PUT /api/admin/hypixel-key`
