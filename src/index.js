@@ -7,6 +7,9 @@ import { PARTS, statePart, partVersions, lightAnalysis, lightMember } from '@sky
 import { createStatus, HYPIXEL_LIMIT } from './status.js';
 import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, resolveName, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
 import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
+import { createPlanGraph, mountPlanGraph } from './plan-graph.js';
+import * as corePlan from '@sky-guide/core/plan/index.js';
+import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import { rankFor } from '@sky-guide/core/rank.js';
 import { bingoRawFor, statusFor, knownStatus, skyblockNews } from '@sky-guide/core/live.js';
 import { guildFor } from '@sky-guide/core/guild.js';
@@ -799,6 +802,9 @@ mountHypixelKey(app, {
   express, requireAdmin: auth.requireAdmin, key: hypixelKey,
   health: () => { const h = apiStats.snapshot().hypixel; return h.keyErrorAt > (h.keyOkAt || 0) ? { state: 'invalid', error: h.keyError } : { state: h.keyOkAt ? 'ok' : 'unknown' }; },
 });
+// Редактор нод «Что делать» (только владельцу): слой правок data/plan-overlay.json поверх графа core
+const planGraph = createPlanGraph({ file: path.join(config.dataDir, 'plan-overlay.json'), core: corePlan, makeCtx: advisorCtx });
+mountPlanGraph(app, { express, requireAdmin: auth.requireAdmin, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец' });
 mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
   res.json(await testDiscordAlert());

@@ -76,6 +76,8 @@
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
 - `GET /api/admin/monitor/day/:day`
+- `GET /api/admin/plan-graph`
+- `GET /api/admin/plan-graph/history`
 - `GET /api/admin/status`
 - `POST /api/admin/catalog/rebuild`
 - `POST /api/admin/discord/feature/:id/channel`
@@ -93,10 +95,14 @@
 - `POST /api/admin/monitor/resolve`
 - `POST /api/admin/monitor/test-discord`
 - `POST /api/admin/monitor/test-mail`
+- `POST /api/admin/plan-graph/check`
+- `POST /api/admin/plan-graph/preview`
+- `POST /api/admin/plan-graph/rollback`
 - `PUT /api/admin/discord/feature/:id`
 - `PUT /api/admin/discord/guild`
 - `PUT /api/admin/hypixel-key`
 - `PUT /api/admin/hypixel-news/:id`
+- `PUT /api/admin/plan-graph`
 
 ## /api/docs
 
@@ -244,10 +250,10 @@
 - `GET /v1/wiki`
 - `GET /v1/wiki/islands`
 - `GET /v1/wiki/islands/:id`
-- `GET /v1/wiki/maps/:id`
-- `GET /v1/wiki/maps/:id/route`
 - `GET /v1/wiki/items/:id`
 - `GET /v1/wiki/items/:id/upgrades`
+- `GET /v1/wiki/maps/:id`
+- `GET /v1/wiki/maps/:id/route`
 - `GET /v1/wiki/mobs`
 - `GET /v1/wiki/mobs/:id`
 - `GET /v1/wiki/npcs`
