@@ -41,11 +41,19 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
     fs.renameSync(tmp, file);
   };
 
+  /** Дерево автографа без правок владельца (для сравнения: что в слое, а что пришло из core). Считается один раз: автограф меняется только с новым тегом core. */
+  let autoView = null;
+  function auto() {
+    if (autoView) return autoView;
+    try { apply([]); autoView = { graph: core.mergeGraph(core.BASE, []), tree: core.goalTree(), nodes: core.describeAll() }; } finally { apply(st.overlay); }
+    return autoView;
+  }
+
   /** Граф целиком для редактора: автограф, слой, итог после слияния, ошибки и непроверенные факты */
   function snapshot() {
     const graph = core.mergeGraph(core.BASE, st.overlay);
     return {
-      rev: st.rev, base: core.BASE, overlay: st.overlay, graph, nodes: core.describeAll(), tree: core.goalTree(), actions: [...HOWTO_ACTIONS], errors: broken || [],
+      rev: st.rev, base: core.BASE, auto: auto(), overlay: st.overlay, graph, nodes: core.describeAll(), tree: core.goalTree(), actions: [...HOWTO_ACTIONS], errors: broken || [],
       unverified: graph.requires.filter(r => !r.checked).map(r => ({ to: r.to, note: r.note || r.src })),
     };
   }
@@ -144,11 +152,13 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   return { snapshot, check, draft, states, save, rollback, history, preview };
 }
 
-export function mountPlanGraph(app, { express, requireAdmin, graph, viewFor, whoami = () => 'владелец' }) {
+export function mountPlanGraph(app, { express, requireAdmin, graph, viewFor, whoami = () => 'владелец', recipeOf = () => null }) {
   const json = express.json({ limit: '1mb' });
   const nc = res => res.set('Cache-Control', 'no-store');
   const fail = (res, r) => nc(res).status(r.status || 400).json({ errors: r.errors });
   app.get('/api/admin/plan-graph', requireAdmin, (req, res) => nc(res).json(graph.snapshot()));
+  // рецепт предмета для новой цели: из чего делается (ингредиенты подставляются связями «нужно сначала»)
+  app.get('/api/admin/plan-graph/recipe/:id', requireAdmin, (req, res) => { const r = recipeOf(String(req.params.id).slice(0, 80)); return r ? nc(res).json(r) : nc(res).status(404).json({ errors: ['Предмета нет в справочнике'] }); });
   app.get('/api/admin/plan-graph/history', requireAdmin, (req, res) => nc(res).json({ history: graph.history() }));
   // проверка и черновик: ошибки и, если их нет, граф с описаниями нод для холста (слой ещё не сохранён)
   app.post('/api/admin/plan-graph/check', requireAdmin, json, (req, res) => nc(res).json(graph.draft(req.body?.overlay, whoami(req))));

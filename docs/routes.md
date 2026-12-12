@@ -78,6 +78,7 @@
 - `GET /api/admin/monitor/day/:day`
 - `GET /api/admin/plan-graph`
 - `GET /api/admin/plan-graph/history`
+- `GET /api/admin/plan-graph/recipe/:id`
 - `GET /api/admin/status`
 - `POST /api/admin/catalog/rebuild`
 - `POST /api/admin/discord/feature/:id/channel`

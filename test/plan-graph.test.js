@@ -109,3 +109,13 @@ test('дерево целей отдаётся вместе с графом: к�
   assert.ok(!t.nodes['catacombs:5'], 'условие не нода дерева');
   assert.ok(g.draft([]).tree.edges.length > 0);
 });
+
+test('снимок отдаёт «авто» (граф без слоя) и он не меняется от сохранённых правок', () => {
+  const { g } = make();
+  const before = g.snapshot().auto;
+  assert.ok(before && Object.keys(before.tree.nodes).length > 0);
+  g.save([edit({ needs: ['skill:combat:10'] })], { by: 'владелец' });
+  const after = g.snapshot();
+  assert.equal(Object.keys(after.auto.tree.nodes).length, Object.keys(before.tree.nodes).length);
+  assert.equal(after.auto.tree.edges.length, before.tree.edges.length);
+});

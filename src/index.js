@@ -804,7 +804,18 @@ mountHypixelKey(app, {
 });
 // Редактор нод «Что делать» (только владельцу): слой правок data/plan-overlay.json поверх графа core
 const planGraph = createPlanGraph({ file: path.join(config.dataDir, 'plan-overlay.json'), core: corePlan, makeCtx: advisorCtx });
-mountPlanGraph(app, { express, requireAdmin: auth.requireAdmin, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец' });
+mountPlanGraph(app, {
+  express, requireAdmin: auth.requireAdmin, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
+  recipeOf: id => {
+    const it = neu.items.get(id); if (!it) return null;
+    const name = (itemName(id) || id).replace(/§./g, '');
+    for (const r of [it.recipe, ...(it.recipes || [])].filter(Boolean)) {
+      const ings = [...Object.entries(r).filter(([k, v]) => /^[ABC][123]$/.test(k) && v).map(([, v]) => String(v).split(':')[0]), ...(r.inputs || []).map(v => String(v).split(':')[0])];
+      if (ings.length) return { id, name, ingredients: [...new Set(ings)] };
+    }
+    return { id, name, ingredients: [] };
+  },
+});
 mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
   res.json(await testDiscordAlert());
