@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { EventEmitter } from 'node:events';
+import { createRoleStore, PERMS, COLORS } from './roles.js';
 import { createUserStore, generatePassword, MIN_PASSWORD, validNick, fixNick, cleanPastedPassword } from './users.js';
 import { isEn } from '@sky-guide/core/i18n/lang.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
@@ -59,6 +60,8 @@ export function createAuth(env = process.env, o = {}) {
   const apiKeys = o.apiKeys || null; // ключи /v1 для своих бота и мода (src/v1/keys.js): выдаёт владелец на /account
   const sitePassword = String(env.SITE_PASSWORD || '');
   const users = o.users || createUserStore({ file: dataDir ? path.join(dataDir, 'users.json') : null, ownerName: (env.PLAYER || 'Steve').trim(), sitePassword });
+  // Роли доступа (название, цвет, права) — src/roles.js; выдача хранится в аккаунтах
+  const roles = o.roles || createRoleStore({ file: dataDir ? path.join(dataDir, 'roles.json') : null });
   const localBypass = env.AUTH_LOCAL !== '0';
   const publicView = env.PUBLIC_VIEW !== '0';
   const secret = loadSecret(env, dataDir);
@@ -123,7 +126,8 @@ export function createAuth(env = process.env, o = {}) {
     return p.join('; ');
   }
   // l: 1 — вход с самого ПК без пароля: в интерфейсе «Выйти» там ничего не делает, поэтому его прячем
-const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(u.publicAccount ? { u: u.uuid, d: 1 } : {}), ...(local ? { l: 1 } : {}) }));
+// x — права из ролей (для меню и страниц; настоящая проверка всё равно на сервере)
+const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(u.role !== 'admin' && roles.permsOf(u.roles).size ? { x: [...roles.permsOf(u.roles)] } : {}), ...(u.publicAccount ? { u: u.uuid, d: 1 } : {}), ...(local ? { l: 1 } : {}) }));
   function loginCookies(req, u) {
     return [cookieParts(req, COOKIE, makeToken(u)), cookieParts(req, ME_COOKIE, meValue(u), { httpOnly: false })];
   }
@@ -139,8 +143,12 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     return null;
   }
   const view = (w) => {
-    const u = w.u;
-    return { name: u.name, role: u.role, admin: u.role === 'admin', viewer: u.role === 'viewer', owner: !u.publicAccount && users.isOwner(u.name), ...(u.publicAccount ? { uuid: u.uuid, publicAccount: true } : {}), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
+    const u = w.u, admin = u.role === 'admin', have = roles.permsOf(u.roles);
+    const can = p => admin || have.has(p);
+    // viewer — как раньше: смотрит только «Сервер», без советчика
+    return { name: u.name, role: u.role, admin, viewer: !admin && have.has('server.view') && !have.has('advisor.use'),
+      perms: admin ? PERMS.map(p => p.id) : [...have], planEditor: can('plan.edit'), serverView: can('server.view'), advisor: admin || (!u.publicAccount && have.has('advisor.use')),
+      roleTags: admin ? [] : roles.list().filter(r => (u.roles || []).includes(r.id)).map(r => ({ name: r.name, color: r.color })), owner: !u.publicAccount && users.isOwner(u.name), ...(u.publicAccount ? { uuid: u.uuid, publicAccount: true } : {}), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
   };
 
   function tooMany(map, k, max, now) { const f = map.get(k); return f && f.n >= max && f.until > now ? f : null; }
@@ -297,7 +305,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     res.set('Cache-Control', 'no-store').type('html').send(accountPage({
       me: req.sbUser, must: req.sbUser.mustChange, flash: f || null, next: f?.next || (req.query.next ? safeNext(String(req.query.next)) : ''), hasPassword: !!users.get(req.sbUser.name)?.hash,
       needConsent: !req.sbUser.owner && !users.get(req.sbUser.name)?.consentAt,
-      users: req.sbUser.admin ? users.list() : null, keys: req.sbUser.admin && apiKeys ? apiKeys.list() : null, origin: `${isHttps(req) ? 'https' : 'http'}://${req.headers['x-forwarded-host'] || req.headers.host}`,
+      users: req.sbUser.admin ? users.list() : null, roleList: req.sbUser.admin ? roles.list() : null, players: req.sbUser.admin ? publicAccounts?.list?.() || [] : null, keys: req.sbUser.admin && apiKeys ? apiKeys.list() : null, origin: `${isHttps(req) ? 'https' : 'http'}://${req.headers['x-forwarded-host'] || req.headers.host}`,
     }));
   });
 
@@ -355,7 +363,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
 
   router.post('/account/users', form, noCross, adminOnly, async (req, res) => {
     try {
-      const { u, note } = await checkProfile(users.add({ name: req.body?.name, profile: req.body?.profile, role: req.body?.role }));
+      const { u, note } = await checkProfile(users.add({ name: req.body?.name, profile: req.body?.profile, roles: roles.known(req.body?.roles) }));
       back(res, tx`Аккаунт ${u.name} создан. Нажми «Выдать пароль» и отправь пароль другу.${note ? ` ⚠️ ${note}` : ''}`, note ? 'warn' : 'ok');
     } catch (e) { back(res, e.message, 'err'); }
   });
@@ -375,7 +383,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
       const old = name;
       // Опечатка в нике друга: исправляем, не удаляя аккаунт (пароль тот же, войти нужно заново)
       if (req.body?.newName && String(req.body.newName).trim() !== name) { name = users.rename(name, req.body.newName).name; if (name !== old) events.emit('renamed', old, name); }
-      const { u, note } = await checkProfile(users.update(name, { profile: req.body?.profile, dailyUsd: req.body?.dailyUsd, ...(req.body?.role ? { role: req.body.role } : {}) }));
+      const { u, note } = await checkProfile(users.update(name, { profile: req.body?.profile, dailyUsd: req.body?.dailyUsd, ...(req.body?.rolesForm ? { roles: roles.known(req.body?.roles) } : {}) }));
       const renamed = old !== u.name ? tx`Ник исправлен: ${old} → ${u.name}. Другу нужно войти заново с новым ником (пароль тот же). ` : '';
       back(res, note ? tx`${renamed}Сохранено, но проверь профиль. ${note}` : renamed ? renamed.trim() : tx`Сохранено: ${u.name}`, note ? 'warn' : 'ok');
     } catch (e) { back(res, e.message, 'err'); }
@@ -387,6 +395,28 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
       events.emit('removed', name); // вместе с аккаунтом стираем историю его чата с советчиком
       back(res, tx`Аккаунт ${name} удалён вместе с историей его чата с советчиком`);
     } catch (e) { back(res, e.message, 'err'); }
+  });
+
+  // Роли доступа: создать, изменить, удалить; выдать игроку из Discord — только владелец
+  const permsFrom = b => [].concat(b?.perms ?? []);
+  router.post('/account/roles', form, noCross, adminOnly, (req, res) => {
+    try { const r = roles.create({ name: req.body?.name, color: req.body?.color, perms: permsFrom(req.body) }); back(res, tx`Роль «${r.name}» создана. Выдай её людям в списке выше.`); }
+    catch (e) { back(res, e.message, 'err'); }
+  });
+  router.post('/account/roles/update', form, noCross, adminOnly, (req, res) => {
+    try { const r = roles.update(String(req.body?.id || ''), { name: req.body?.name, color: req.body?.color, perms: permsFrom(req.body) }); back(res, tx`Роль «${r.name}» сохранена`); }
+    catch (e) { back(res, e.message, 'err'); }
+  });
+  router.post('/account/roles/delete', form, noCross, adminOnly, (req, res) => {
+    try {
+      const r = roles.remove(String(req.body?.id || ''));
+      users.dropRole(r.id); publicAccounts?.dropRole?.(r.id);
+      back(res, tx`Роль «${r.name}» удалена и снята со всех`);
+    } catch (e) { back(res, e.message, 'err'); }
+  });
+  router.post('/account/players/roles', form, noCross, adminOnly, (req, res) => {
+    const a = publicAccounts?.setRoles?.(String(req.body?.id || ''), roles.known(req.body?.roles));
+    back(res, a ? tx`Роли игрока ${a.name} сохранены` : 'Такого игрока нет', a ? 'ok' : 'err');
   });
 
   // Ключи API (/v1): выдать (ключ показывается один раз) и отозвать — только владелец
@@ -429,9 +459,12 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     /** Только для владельца/админа: middleware для опасных /api-маршрутов */
     requireAdmin: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin) ? next() : res.status(403).json({ error: 'Это может только владелец сайта' })),
     /** Владелец или друг с ролью «просмотр сервера»: только чтение страницы «Сервер» */
-    requireServerView: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin || req.sbUser.viewer) ? next() : res.status(403).json({ error: 'Это может только владелец сайта' })),
+    requireServerView: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.serverView) ? next() : res.status(403).json({ error: 'Эта страница открыта только владельцу сайта и тем, кому он выдал роль' })),
+    /** Владелец или человек с правом «Редактор „Что делать“» (роль на странице /account) */
+    requirePlanEditor: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.planEditor) ? next() : res.status(403).json({ error: 'Редактор открыт только владельцу сайта и тем, кому он выдал роль' })),
+    roles,
     /** Советчик (ИИ) — не для роли «просмотр сервера» */
-    noViewer: (req, res, next) => (req.sbUser?.viewer || req.sbUser?.publicAccount ? res.status(403).json({ error: 'Советчик недоступен для этого аккаунта' }) : next()),
+    noViewer: (req, res, next) => (req.sbUser && !req.sbUser.advisor ? res.status(403).json({ error: 'Советчик недоступен для этого аккаунта' }) : next()),
     /** Только для вошедших (гостю — 401 с адресом входа) */
     requireUser: (req, res, next) => (req.sbGuest ? res.status(401).json({ error: 'Нужен вход', login: '/login' }) : next()),
     _test: { makeToken, userFromToken, isLocal },
@@ -443,42 +476,61 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export const head = id => `/api/head/${encodeURIComponent(id || 'MHF_Steve')}?size=64`;
 
 const CSS = `
-  *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
-  background:radial-gradient(circle at 30% 20%,#1d2b4a,#0b0f1a 60%);color:#e8ecf5;padding:24px 0}
-  .card{width:min(94vw,420px);padding:30px 28px;border-radius:18px;background:rgba(20,27,45,.88);border:1px solid #2a3758;box-shadow:0 20px 60px rgba(0,0,0,.45)}
-  .wide{width:min(96vw,760px)}
-  h1{margin:0 0 6px;font-size:22px;background:linear-gradient(90deg,#ffaa00,#ff55ff);-webkit-background-clip:text;background-clip:text;color:transparent}
-  h2{margin:26px 0 10px;font-size:16px;color:#ffd27a}
-  p{margin:0 0 16px;color:#9aa6c2;line-height:1.5}code{color:#ffd27a}
-  label{display:block;font-size:13px;color:#9aa6c2;margin:12px 0 6px}
-  input{width:100%;padding:12px 14px;font-size:16px;border-radius:10px;border:1px solid #33416a;background:#0e1424;color:#fff;outline:none}
-  input:focus{border-color:#ffaa00}
-  button,.btn{display:inline-block;text-align:center;text-decoration:none;width:100%;margin-top:14px;padding:12px;font-size:15px;font-weight:600;border:0;border-radius:10px;cursor:pointer;color:#1a1200;background:linear-gradient(90deg,#ffaa00,#ffcc4d)}
-  .ghost{background:transparent;color:#cfd8ee;border:1px solid #33416a}
-  .danger{background:transparent;color:#ff8a8a;border:1px solid #6a3341}
-  .err{margin-top:10px;color:#ff6b6b;font-size:14px}
-  .note{margin-top:14px;padding:10px 12px;border-radius:10px;background:#1a2440;border:1px solid #2a3758;color:#aab6d3;font-size:13px;line-height:1.45}
-  .note b{color:#ffd27a}
+  :root{--bg:#0a0a0a;--card:#141414;--card2:#1a1a1a;--card-b:#262626;--line2:#363636;--text:#ededed;--text2:#c8c8c8;--muted:#8f8f8f;--accent:#62d14b;--accent-d:#3fa437;--on-accent:#0a1a07;--gold:#ffd25a;--link:#f2cf6e;--red:#ff7d6b;color-scheme:dark}
+  *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:'Onest','Inter',system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;
+  background:var(--bg);color:var(--text);padding:24px 0}
+  .card{width:min(94vw,420px);padding:24px 22px;border-radius:16px;background:var(--card);border:1px solid var(--card-b);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  .wide{width:min(96vw,820px)}
+  h1{margin:0 0 4px;font-size:20px;color:var(--gold)}
+  h2{margin:28px 0 10px;font-size:15px;color:var(--text);letter-spacing:.2px}
+  p{margin:0 0 16px;color:var(--muted);line-height:1.5}code{color:var(--gold);background:rgba(255,255,255,.07);padding:1px 6px;border-radius:6px;font-size:12px}
+  label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px;font-weight:600}
+  input,select{width:100%;padding:10px 12px;font:inherit;font-size:14px;border-radius:10px;border:1px solid var(--line2);background:#0e0e0e;color:var(--text);outline:none}
+  input:focus,select:focus{border-color:#8f8f8f}
+  input[type=color]{padding:2px;height:38px;width:60px;cursor:pointer}
+  button,.btn{display:inline-block;text-align:center;text-decoration:none;width:100%;margin-top:14px;padding:10px 16px;font:inherit;font-size:14px;font-weight:700;border:0;border-radius:10px;cursor:pointer;color:var(--on-accent);background:linear-gradient(135deg,var(--accent),var(--accent-d));transition:transform .15s,box-shadow .2s,background-color .15s}
+  button:hover,.btn:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(98,209,75,.3)}
+  .ghost{background:rgba(255,255,255,.06);color:var(--text);border:1px solid var(--line2)}.ghost:hover{background:rgba(255,255,255,.1);box-shadow:none}
+  .danger{background:transparent;color:var(--red);border:1px solid #5a2f2a}.danger:hover{background:rgba(255,125,107,.08);box-shadow:none}
+  .err{margin-top:10px;color:var(--red);font-size:14px}
+  .note{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--card-b);color:var(--text2);font-size:13px;line-height:1.45}
+  .note b{color:var(--gold)}
   .who{display:flex;align-items:center;gap:12px;margin-bottom:10px}
-  .who img{width:44px;height:44px;border-radius:8px;image-rendering:pixelated;background:#0e1424}
+  .who img{width:44px;height:44px;border-radius:8px;image-rendering:pixelated;background:#0e0e0e}
   .flash{padding:12px 14px;border-radius:10px;margin:0 0 14px;font-size:14px;line-height:1.45}
-  .flash.ok{background:#11331f;border:1px solid #1f6b3d;color:#b9f5cf}.flash.err{background:#3a1520;border:1px solid #7a2a3b;color:#ffc2c9}
-  .flash.warn{background:#2c2410;border:1px solid #8a6a1a;color:#ffe7a8}
-  .flash.password{background:#2c2410;border:1px solid #8a6a1a;color:#ffe7a8}
-  .pw{font:600 22px ui-monospace,Menlo,Consolas,monospace;letter-spacing:1px;color:#fff;background:#0e1424;border-radius:8px;padding:10px 12px;margin:8px 0;user-select:all;display:block}
-  .users{display:grid;gap:12px}
-  .u{display:grid;grid-template-columns:44px 1fr;gap:12px;padding:14px;border-radius:12px;background:#121a2e;border:1px solid #26314f}
+  .flash.ok{background:rgba(98,209,75,.1);border:1px solid rgba(98,209,75,.4);color:#c5f2bb}.flash.err{background:rgba(255,125,107,.1);border:1px solid rgba(255,125,107,.4);color:#ffc7bf}
+  .flash.warn,.flash.password{background:rgba(255,210,90,.08);border:1px solid rgba(255,210,90,.35);color:#ffe7a8}
+  .pw{font:600 22px ui-monospace,Menlo,Consolas,monospace;letter-spacing:1px;color:#fff;background:#0e0e0e;border-radius:8px;padding:10px 12px;margin:8px 0;user-select:all;display:block}
+  .users{display:grid;gap:8px}
+  .u{display:grid;grid-template-columns:44px 1fr;gap:12px;padding:14px;border-radius:12px;background:var(--card2);border:1px solid var(--card-b)}
   .u img{width:44px;height:44px;border-radius:8px;image-rendering:pixelated}
   .u .row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
   .u .row>*{flex:1 1 140px}.u .row button{flex:0 0 auto;width:auto;padding:10px 14px;margin-top:0}
   .u label{margin:6px 0 4px}.u input{padding:9px 10px;font-size:14px}
-  .chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;margin-left:6px;background:#26314f;color:#cfd8ee}
-  .chip.ok{background:#14432a;color:#a6f3c4}.chip.wait{background:#4a3a12;color:#ffe08a}.chip.admin{background:#3b1e4d;color:#f1b8ff}
-  .muted{color:#7d89a8;font-size:13px}
+  details.p{border-radius:12px;background:var(--card2);border:1px solid var(--card-b)}
+  details.p[open]{border-color:var(--line2)}
+  details.p>summary{display:grid;grid-template-columns:40px 1fr auto;gap:12px;align-items:center;padding:10px 12px;cursor:pointer;list-style:none;border-radius:12px}
+  details.p>summary::-webkit-details-marker{display:none}
+  details.p>summary:hover{background:rgba(255,255,255,.04)}
+  details.p>summary>img,details.p>summary>.dot{width:36px;height:36px;border-radius:8px;image-rendering:pixelated;background:#0e0e0e}
+  details.p>summary>.dot{display:grid;place-items:center;border:1px solid var(--line2);font-size:16px;color:var(--c)}
+  details.p>.in{padding:2px 14px 14px;border-top:1px solid var(--card-b)}
+  .pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;background:rgba(255,255,255,.05);border:1px solid var(--line2);color:var(--text)}
+  .pill:before{content:'';width:9px;height:9px;border-radius:50%;background:var(--c,#9aa0a6)}
+  .opts{display:grid;gap:8px;margin-top:8px}
+  label.opt{display:flex;gap:12px;align-items:flex-start;margin:0;padding:10px 12px;border:1px solid var(--card-b);border-radius:10px;background:var(--card);cursor:pointer;font-size:14px;color:var(--text);font-weight:600}
+  label.opt:hover{border-color:var(--line2)}label.opt input{width:auto;margin-top:3px;flex:none;accent-color:var(--accent)}
+  label.opt small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:2px}
+  .chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;margin-left:6px;background:rgba(255,255,255,.07);color:var(--text2)}
+  .chip.ok{background:rgba(98,209,75,.15);color:#b7efab}.chip.wait{background:rgba(255,210,90,.14);color:var(--gold)}.chip.admin{background:rgba(255,210,90,.18);color:var(--gold)}
+  .muted{color:var(--muted);font-size:12px}
   .links{display:flex;gap:10px;flex-wrap:wrap}.links>*{flex:1 1 160px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.actions>*,.actions form{flex:0 0 auto}.actions button{width:auto;margin-top:0}
   label.check{display:flex;gap:10px;align-items:flex-start;line-height:1.45;margin-top:14px}label.check input{width:auto;margin-top:3px;flex:none}
-  a{color:#9fb6ff}.legal{margin-top:16px;font-size:12px;color:#7d89a8;text-align:center}.legal a{color:#7d89a8}
+  a{color:var(--link)}.legal{margin-top:16px;font-size:12px;color:var(--muted);text-align:center}.legal a{color:var(--muted)}
   form.inline{display:inline}
+  @media(max-width:560px){.card{padding:18px 14px}details.p>summary{grid-template-columns:36px 1fr}details.p>summary>.muted{display:none}}
 `;
 
 // Кнопка формы нажимается один раз: двойной клик не отправляет форму дважды
@@ -534,7 +586,7 @@ function signedInPage(u, next = '/') {
 
 const when = ts => (ts ? new Date(ts).toLocaleString('ru-RU', { timeZone: process.env.LIVE_TZ || 'Europe/Moscow', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'ни разу');
 
-function accountPage({ me, must = false, flash = null, users = null, keys = null, hasPassword = true, origin = '', next = '', needConsent = false }) {
+function accountPage({ me, must = false, flash = null, users = null, roleList = [], players = [], keys = null, hasPassword = true, origin = '', next = '', needConsent = false }) {
   let fl = '';
   if (flash?.kind === 'password') {
     fl = tx`<div class="flash password">Новый пароль для <b>${esc(flash.msg.name)}</b> (показывается один раз):
@@ -560,39 +612,70 @@ function accountPage({ me, must = false, flash = null, users = null, keys = null
     </form>
     <div class="note">Это пароль только для этого сайта. <b>Не используй</b> пароль от Minecraft/Microsoft.</div>`;
 
+  roleList = roleList || []; players = players || [];
+  const roleById = new Map(roleList.map(r => [r.id, r]));
+  const pill = r => `<span class="pill" style="--c:${esc(r.color)}">${esc(r.name)}</span>`;
+  const rolePills = ids => ((ids || []).map(id => roleById.get(id)).filter(Boolean).map(pill).join('') || '<span class="muted">без ролей: обычные возможности игрока</span>');
+  const roleBoxes = (ids, name = 'roles') => `<div class="opts">${roleList.map(r => `<label class="opt"><input type="checkbox" name="${name}" value="${esc(r.id)}"${(ids || []).includes(r.id) ? ' checked' : ''}><span>${pill(r)}<small>${r.perms.length ? esc(r.perms.map(p => PERMS.find(x => x.id === p)?.title).filter(Boolean).join(', ')) : 'Без особых прав'}</small></span></label>`).join('')}</div>`;
+  const permBoxes = ids => `<div class="opts">${PERMS.map(p => `<label class="opt"><input type="checkbox" name="perms" value="${p.id}"${(ids || []).includes(p.id) ? ' checked' : ''}><span>${esc(p.title)}<small>${esc(p.desc)}</small></span></label>`).join('')}</div>`;
+
   const list = users ? tx`
-    <h2>Аккаунты друзей</h2>
-    <p>Друг входит со своим ником и паролем, который ты ему выдашь, и видит свой профиль. Пароли хранятся только в виде хеша — даже ты их не увидишь, можно лишь выдать новый.</p>
+    <h2>Люди</h2>
+    <p>Друг входит со своим ником и паролем, который ты ему выдашь. Игроки, которые входят через Discord, появляются в списке после первого входа. Права дают роли: у человека их может быть несколько, права складываются.</p>
     <div class="users">${users.map(u => tx`
-      <div class="u"><img src="${head(u.name)}" alt="">
-        <div>
-          <div><b>${esc(u.name)}</b>${u.owner ? '<span class="chip admin">владелец</span>' : ''}${u.role === 'viewer' ? '<span class="chip admin">просмотр сервера</span>' : ''}${u.hasPassword ? (u.mustChange && !u.owner ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '<span class="chip ok">пароль задан</span>') : '<span class="chip wait">ждёт пароль</span>'}</div>
-          <div class="muted">последний вход: ${when(u.lastLoginAt)}</div>
-          ${u.owner ? '' : tx`
-          <form method="post" action="/account/users/update" class="row">
-            <input type="hidden" name="name" value="${esc(u.name)}">
-            <div><label>Ник (если ошибся)</label><input name="newName" value="${esc(u.name)}" maxlength="20" autocapitalize="off" spellcheck="false"></div>
-            <div><label>Профиль SkyBlock (пусто — тот, где играет)</label><input name="profile" value="${esc(u.profile)}" maxlength="40" placeholder="Pomegranate"></div>
-            <div><label>Лимит ИИ-советчика, $/день</label><input name="dailyUsd" value="${u.dailyUsd ?? ''}" inputmode="decimal" placeholder="по умолчанию"></div>
-            ${u.role === 'admin' ? '' : `<div><label>Роль</label><select name="role">${[['friend', 'друг'], ['viewer', 'просмотр сервера']].map(([v, l]) => `<option value="${v}"${u.role === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`}
-            <button type="submit" class="ghost">Сохранить</button>
+      <details class="p"><summary><img src="${head(u.name)}" alt="">
+        <div><b>${esc(u.name)}</b>${u.owner ? '<span class="chip admin">владелец</span>' : ''}${u.hasPassword ? (u.mustChange && !u.owner ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '') : '<span class="chip wait">ждёт пароль</span>'}
+          <div class="pills">${u.owner ? '<span class="pill" style="--c:#ffd25a">Владелец</span>' : rolePills(u.roles)}</div></div>
+        <span class="muted">вход: ${when(u.lastLoginAt)}</span></summary>
+        <div class="in">${u.owner ? '<p style="margin:12px 0 0">Владелец может всё. Свой пароль меняется в блоке «Мой пароль» ниже.</p>' : tx`
+          <form method="post" action="/account/users/update">
+            <input type="hidden" name="name" value="${esc(u.name)}"><input type="hidden" name="rolesForm" value="1">
+            <label>Роли</label>${roleBoxes(u.roles)}
+            <div class="row" style="margin-top:6px">
+              <div><label>Ник (если ошибся)</label><input name="newName" value="${esc(u.name)}" maxlength="20" autocapitalize="off" spellcheck="false"></div>
+              <div><label>Профиль SkyBlock (пусто — тот, где играет)</label><input name="profile" value="${esc(u.profile)}" maxlength="40" placeholder="Pomegranate"></div>
+              <div><label>Лимит ИИ-советчика, $/день</label><input name="dailyUsd" value="${u.dailyUsd ?? ''}" inputmode="decimal" placeholder="по умолчанию"></div>
+            </div>
+            <div class="actions"><button type="submit">Сохранить</button></div>
           </form>
-          <div class="row" style="margin-top:8px">
-            <form method="post" action="/account/users/reset" class="inline"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit">${u.hasPassword ? 'Выдать новый пароль' : 'Выдать пароль'}</button></form>
-            <form method="post" action="/account/users/delete" class="inline" onsubmit="return confirm('Удалить аккаунт ${esc(u.name)}? Друг больше не сможет войти, история его чата с советчиком тоже удалится.')"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="danger">Удалить</button></form>
+          <div class="actions">
+            <form method="post" action="/account/users/reset" class="inline"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="ghost">${u.hasPassword ? 'Выдать новый пароль' : 'Выдать пароль'}</button></form>
+            <form method="post" action="/account/users/delete" class="inline" onsubmit="return confirm('Удалить аккаунт ${esc(u.name)}? Друг больше не сможет войти, история его чата с советчиком сотрётся.')"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="danger">Удалить</button></form>
           </div>`}
-        </div>
-      </div>`).join('')}
+        </div></details>`).join('')}
+      ${players.map(a => tx`
+      <details class="p"><summary><img src="${head(a.name)}" alt="">
+        <div><b>${esc(a.name)}</b><span class="chip">вход через Discord</span><div class="pills">${rolePills(a.roles)}</div></div>
+        <span class="muted">${esc(a.username)}</span></summary>
+        <div class="in"><form method="post" action="/account/players/roles"><input type="hidden" name="id" value="${esc(a.discordId)}">
+          <label>Роли</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit">Сохранить</button></div></form></div></details>`).join('')}
     </div>
-    <h2>Добавить друга</h2>
-    <form method="post" action="/account/users" class="u" style="grid-template-columns:1fr">
-      <div class="row">
-        <div><label>Ник в Minecraft</label><input name="name" required maxlength="16" pattern="[A-Za-z0-9_]{1,16}" placeholder="Ник"></div>
-        <div><label>Профиль (необязательно)</label><input name="profile" maxlength="40" placeholder="тот, где играет"></div>
-        <div><label>Роль</label><select name="role">${[['friend', 'друг'], ['viewer', 'просмотр сервера']].map(([v, l]) => `<option value="${v}"${'friend' === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <button type="submit">Создать</button>
-      </div>
-    </form>` : '';
+    <details class="p" style="margin-top:8px"><summary><span class="dot" style="--c:#62d14b">+</span><div><b>Добавить друга</b><div class="muted">Аккаунт с ником и паролем сайта</div></div><span></span></summary>
+      <div class="in"><form method="post" action="/account/users">
+        <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1 1 160px"><label>Ник в Minecraft</label><input name="name" required maxlength="16" pattern="[A-Za-z0-9_]{1,16}" placeholder="Ник"></div>
+        <div style="flex:1 1 160px"><label>Профиль (необязательно)</label><input name="profile" maxlength="40" placeholder="тот, где играет"></div></div>
+        <label>Роли</label>${roleBoxes(['friend'])}
+        <div class="actions"><button type="submit">Создать</button></div>
+      </form></div></details>
+
+    <h2>Роли</h2>
+    <p>Роль — название, цвет и набор прав, как на сервере Discord. Откат чужих правок, аккаунты и роли, ключи и настройки сервера остаются только у владельца.</p>
+    <div class="users">${roleList.map(r => tx`
+      <details class="p"><summary><span class="dot" style="--c:${esc(r.color)}">●</span>
+        <div>${pill(r)}${r.builtin ? '<span class="chip">готовая</span>' : ''}<div class="muted" style="margin-top:4px">${r.perms.length ? esc(r.perms.map(p => PERMS.find(x => x.id === p)?.title).filter(Boolean).join(', ')) : 'Без особых прав'}</div></div>
+        <span class="muted">${users.filter(u => (u.roles || []).includes(r.id)).length + players.filter(a => (a.roles || []).includes(r.id)).length} чел.</span></summary>
+        <div class="in"><form method="post" action="/account/roles/update"><input type="hidden" name="id" value="${esc(r.id)}">
+          <div class="row" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><div style="flex:1 1 200px"><label>Название</label><input name="name" value="${esc(r.name)}" maxlength="30" required></div><div><label>Цвет</label><input type="color" name="color" value="${esc(r.color)}"></div></div>
+          <label>Права</label>${permBoxes(r.perms)}
+          <div class="actions"><button type="submit">Сохранить</button></div></form>
+          ${r.builtin ? '' : tx`<div class="actions"><form method="post" action="/account/roles/delete" class="inline" onsubmit="return confirm('Удалить роль ${esc(r.name)}? Она пропадёт у всех, кому выдана.')"><input type="hidden" name="id" value="${esc(r.id)}"><button type="submit" class="danger">Удалить роль</button></form></div>`}
+        </div></details>`).join('')}
+    </div>
+    <details class="p" style="margin-top:8px"><summary><span class="dot" style="--c:#62d14b">+</span><div><b>Новая роль</b></div><span></span></summary>
+      <div class="in"><form method="post" action="/account/roles">
+        <div class="row" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><div style="flex:1 1 200px"><label>Название</label><input name="name" maxlength="30" required placeholder="Например, Модератор"></div><div><label>Цвет</label><input type="color" name="color" value="${COLORS[2]}"></div></div>
+        <label>Права</label>${permBoxes([])}
+        <div class="actions"><button type="submit">Создать роль</button></div></form></div></details>` : '';
 
   const keyList = keys ? tx`
     <h2>Ключи API</h2>
@@ -616,7 +699,7 @@ function accountPage({ me, must = false, flash = null, users = null, keys = null
     </form>` : '';
 
   return shell(must ? 'Новый пароль' : 'Аккаунт', `
-    <div class="who"><img src="${head(me.name)}" alt=""><div><h1>${esc(me.name)}</h1><div class="muted">${me.admin ? 'владелец сайта' : me.viewer ? 'просмотр сервера' : 'друг'}${me.local ? ' · вход с этого ПК без пароля' : ''}</div></div></div>
+    <div class="who"><img src="${head(me.name)}" alt=""><div><h1>${esc(me.name)}</h1><div class="muted">${me.admin ? 'владелец сайта' : me.roleTags?.length ? esc(me.roleTags.map(r => r.name).join(', ')) : 'друг'}${me.local ? ' · вход с этого ПК без пароля' : ''}</div></div></div>
     ${fl}
     ${pwForm}
     ${must ? `<div class="links" style="margin-top:18px"><form method="post" action="/logout"><button type="submit" class="ghost">Это не мой аккаунт — выйти</button></form></div>` : tx`<div class="links" style="margin-top:18px"><a class="btn ghost" href="${esc(next || '/')}">← На сайт</a>

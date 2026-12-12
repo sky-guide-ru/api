@@ -57,6 +57,9 @@ export function mountAccountLogin(app, { auth, env = process.env, siteUrl, resol
       const account = store.identity(cookieOf(req, SESSION));
       return account ? { ...account, role: 'player', profile: '', publicAccount: true } : null;
     },
+    list: () => store.list(),
+    setRoles: (discordId, roles) => store.setRoles(discordId, roles),
+    dropRole: id => store.dropRole(id),
     logout(req, res) { store.revoke(cookieOf(req, SESSION)); clear(req, res, SESSION); },
     loginLink: req => `${BASE}/discord/start?next=${encodeURIComponent(safeNext(req.query.next))}&lang=${isEn() ? 'en' : 'ru'}`,
   };

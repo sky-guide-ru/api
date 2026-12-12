@@ -19,6 +19,9 @@ const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
 /** Роли: admin — владелец; friend — друг (свой профиль и чат советчика); viewer — только смотрит страницу «Сервер», без советчика */
 export const ROLES = ['friend', 'viewer', 'admin'];
 const roleOf = r => (ROLES.includes(r) ? r : 'friend');
+const idList = a => [...new Set([].concat(a ?? []).map(String))];
+/** Старое поле role (friend | viewer | admin) держим в файле для отката: оно выводится из ролей */
+const legacyRole = roles => (roles.includes('viewer') && !roles.includes('friend') ? 'viewer' : 'friend');
 
 export const parseSeedFriends = raw => String(raw || '').split(',').map(x => x.trim()).filter(Boolean)
   .map(x => { const [name, profile = ''] = x.split(':').map(t => t.trim()); return { name, profile }; })
@@ -128,10 +131,15 @@ export function createUserStore(o) {
   // У каждого аккаунта свой случайный sid в cookie: удалённый и заново созданный с тем же ником аккаунт
   // не оживляет старые входы, даже если счётчик версий совпадёт
   for (const u of data.users) if (!u.sid) { u.sid = newSid(); changed = true; }
+  // Роли доступа (src/roles.js): прежние «друг» и «просмотр сервера» стали готовыми ролями friend и viewer
+  for (const u of data.users) {
+    if (u.role === 'admin') { if (!Array.isArray(u.roles) || u.roles.length) { u.roles = []; changed = true; } }
+    else if (!Array.isArray(u.roles)) { u.roles = [roleOf(u.role)]; changed = true; }
+  }
   if (changed) { try { save(); } catch (e) { console.warn('[аккаунты] не удалось сохранить:', e.message); } }
 
   const pub = u => u && ({
-    name: u.name, role: u.role, profile: u.profile || '', hasPassword: !!u.hash, mustChange: !!u.mustChange,
+    name: u.name, role: u.role, roles: u.role === 'admin' ? [] : [...(u.roles || [])], profile: u.profile || '', hasPassword: !!u.hash, mustChange: !!u.mustChange,
     createdAt: u.createdAt || null, lastLoginAt: u.lastLoginAt || null, passwordAt: u.passwordAt || null,
     dailyUsd: u.dailyUsd ?? null, owner: key(u.name) === key(ownerName), consentAt: u.consentAt || null,
   });
@@ -165,11 +173,12 @@ export function createUserStore(o) {
       return pub(u);
     },
 
-    add({ name, profile = '', role = 'friend' }) {
+    add({ name, profile = '', role = 'friend', roles = null }) {
       name = String(name || '').trim();
       if (!validNick(name)) throw new Error('Ник: латиница, цифры и _, до 16 символов');
       if (find(name)) throw new Error(tx`Аккаунт ${name} уже есть`);
-      const u = { name, role: roleOf(role), profile: String(profile || '').trim().slice(0, 40), hash: null, ver: 1, sid: newSid(), mustChange: true, createdAt: now() };
+      const ids = roles ? idList(roles) : [roleOf(role) === 'admin' ? 'friend' : roleOf(role)];
+      const u = { name, role: legacyRole(ids), roles: ids, profile: String(profile || '').trim().slice(0, 40), hash: null, ver: 1, sid: newSid(), mustChange: true, createdAt: now() };
       data.users.push(u); save();
       return pub(u);
     },
@@ -185,7 +194,10 @@ export function createUserStore(o) {
         if (v != null && !Number.isFinite(v)) throw new Error('Лимит ИИ: число в долларах, например 0.05 (или пусто — по умолчанию)');
         u.dailyUsd = v == null ? null : Math.max(0, Math.min(5, v));
       }
-      if ('role' in patch && key(u.name) !== key(owner.name)) u.role = roleOf(patch.role);
+      if (key(u.name) !== key(owner.name)) {
+        if (Array.isArray(patch.roles)) { u.roles = idList(patch.roles); u.role = legacyRole(u.roles); }
+        else if ('role' in patch) { const r = roleOf(patch.role); u.roles = [r === 'admin' ? 'friend' : r]; u.role = legacyRole(u.roles); }
+      }
       save();
       return pub(u);
     },
@@ -202,6 +214,14 @@ export function createUserStore(o) {
       u.name = n; u.ver = (u.ver || 1) + 1; u.sid = newSid();
       save();
       return pub(u);
+    },
+
+    /** Убрать удалённую роль у всех */
+    dropRole(id) {
+      let n = 0;
+      for (const u of data.users) if (u.roles?.includes(id)) { u.roles = u.roles.filter(x => x !== id); if (u.role !== 'admin') u.role = legacyRole(u.roles); n++; }
+      if (n) save();
+      return n;
     },
 
     remove(name) {
