@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.59 — расчёт силы по слеерам выбирает оружие под босса по фактам справочника (луки там, где босс принимает стрелы; Ferocity по Voidgloom вне щита ÷4), в гайдах слееров блок «Чем бить», пробная ручка `route` отдаёт `slayers` (готовность по тирам).
+- EN: core 0.5.59 — slayer readiness picks the weapon per boss from catalog facts (bows where the boss takes arrows; Voidgloom Ferocity ÷4 outside the shield), slayer guides get a “What to hit it with” block, the trial `route` endpoint returns `slayers` (per-tier readiness).
+
 - RU: core 0.5.58 — слежение за Hypixel: раз в 15 минут посты и данные Hypixel, пересборка справочника при обновлении Hypixel, правки из NEU/SkyHanni/вики ждут «Принять», пересказ без замечаний выходит сам; без ключа Claude очередь забирает облачная сессия через коннектор (инструменты `watch_*`, только владелец).
 - EN: core 0.5.58 — Hypixel watch: posts and Hypixel data every 15 minutes, catalog rebuild on Hypixel updates, NEU/SkyHanni/wiki edits wait for “Accept”, clean retells publish themselves; without a Claude key a scheduled cloud session takes the queue via the connector (`watch_*` tools, owner only).
 

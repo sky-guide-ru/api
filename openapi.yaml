@@ -1078,6 +1078,8 @@ paths:
         с «зачем / откуда / как», цели «пока не по силам» с причиной и дополнительные занятия. Пробная ручка: страница сайта
         пока показывает прежний план (`/plan`), формат ответа может меняться. У шага-вещи поле `obtain` — «как выполнить» по шагам:
         `{ kind, title, steps[], place { name, island, coords, warp }, total }` (тот же разбор, что `/v1/items/{id}/obtain`, или шаг квеста из справочника).
+        Поле `slayers` — готовность к боссам Slayer по тирам: `{ key, name, level, rule { arrows, ferocityMult, note, src }, tiers[{ tier, open, verdict, kills, attempts, weapon, weaponKind, armor, pet, ttk, survive, lack }] }`;
+        `rule` — какой урон принимает босс (факты справочника со ссылкой на вики).
       security: [{ ApiKey: [] }]
       parameters:
         - $ref: '#/components/parameters/Nick'
