@@ -151,7 +151,7 @@ export function createCatalogJob(o) {
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
     status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history,
-      hypixel: { updatedAt: cat?.inputs?.hypixel || null, checkedAt: hyCheckedAt || null }, watch: watchView() }),
+      hypixel: { updatedAt: cat?.inputs?.hypixel || null, checkedAt: hyCheckedAt || null, everyMin: o.watchEveryMin || 15 }, watch: watchView() }),
     report: () => cat?.report || null,
     item: id => cat?.items?.[id] || cat?.items?.[String(id).toUpperCase()] || null,
     meta: () => (cat ? { version: cat.version, builtAt: cat.builtAt, core: cat.core || null, schema: cat.schema, attribution: cat.attribution, inputs: cat.inputs, totals: cat.report?.totals || null } : null),
