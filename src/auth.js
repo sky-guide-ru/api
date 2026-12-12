@@ -530,6 +530,7 @@ const CSS = `
   label.check{display:flex;gap:10px;align-items:flex-start;line-height:1.45;margin-top:14px}label.check input{width:auto;margin-top:3px;flex:none}
   a{color:var(--link)}.legal{margin-top:16px;font-size:12px;color:var(--muted);text-align:center}.legal a{color:var(--muted)}
   form.inline{display:inline}
+  .panel{padding:2px 16px 16px;border:1px solid var(--card-b);border-radius:12px;background:var(--card2)}.panel h2{margin-top:14px}
   @media(max-width:560px){.card{padding:18px 14px}details.p>summary{grid-template-columns:36px 1fr}details.p>summary>.muted{display:none}}
 `;
 
@@ -681,30 +682,29 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
     <h2>Ключи API</h2>
     <p>Ключ даёт свой лимит запросов к <a href="/api/docs/">API /v1</a>. Данные игроков — только ключам с галочкой «данные игроков»: ставьте её лишь своим клиентам (свой бот, свой мод). Правила Hypixel запрещают отдавать данные их API сторонним разработчикам. Условия для всех — на странице <a href="/api-terms">API и правила</a>. Хранится только хеш: потерянный ключ можно лишь отозвать и выдать новый.</p>
     ${keys.length ? `<div class="users">${keys.map(k => tx`
-      <div class="u" style="grid-template-columns:1fr">
-        <div>
-          <div><b>${esc(k.name)}</b> <span class="muted">sg_${esc(k.id)}_…</span>${k.revokedAt ? '<span class="chip wait">отозван</span>' : '<span class="chip ok">работает</span>'}${k.players ? '<span class="chip ok">данные игроков</span>' : ''}</div>
-          <div class="muted">${k.perMin} запросов в минуту · выдан ${when(k.createdAt)} · последний запрос: ${when(k.lastUsedAt)} · всего запросов: ${k.uses}</div>
-          ${k.revokedAt ? '' : `<form method="post" action="/account/api-keys/players" class="inline"><input type="hidden" name="id" value="${esc(k.id)}"><input type="hidden" name="on" value="${k.players ? '0' : '1'}"><button type="submit" class="ghost" style="width:auto;padding:8px 14px">${k.players ? 'Закрыть данные игроков' : 'Открыть данные игроков'}</button></form>`}
-          ${k.revokedAt ? '' : tx`<form method="post" action="/account/api-keys/revoke" class="inline" onsubmit="return confirm('Отозвать ключ ${esc(k.name)}? Клиент с ним сразу перестанет получать данные.')"><input type="hidden" name="id" value="${esc(k.id)}"><button type="submit" class="danger" style="width:auto;padding:8px 14px">Отозвать</button></form>`}
-        </div>
-      </div>`).join('')}</div>` : ''}
-    <form method="post" action="/account/api-keys" class="u" style="grid-template-columns:1fr;margin-top:12px">
-      <div class="row">
-        <div><label>Для кого ключ</label><input name="name" required maxlength="40" placeholder="Бот Telegram, бот Discord или мод"></div>
-        <div><label>Запросов в минуту</label><input name="perMin" inputmode="numeric" placeholder="${DEFAULT_KEY_PER_MIN}"></div>
-        <div><label><input type="checkbox" name="players" value="1" style="width:auto"> Данные игроков (только свой бот или мод)</label></div>
-        <button type="submit">Выдать ключ</button>
-      </div>
-    </form>` : '';
+      <details class="p"><summary><span class="dot" style="--c:${k.revokedAt ? '#8f8f8f' : '#62d14b'}">⚿</span>
+        <div><b>${esc(k.name)}</b>${k.revokedAt ? '<span class="chip wait">отозван</span>' : '<span class="chip ok">работает</span>'}${k.players ? '<span class="chip ok">данные игроков</span>' : ''}<div class="muted" style="margin-top:2px">sg_${esc(k.id)}_…</div></div>
+        <span class="muted">${k.perMin}/мин</span></summary>
+        <div class="in"><p class="muted" style="margin:12px 0 0">${k.perMin} запросов в минуту · выдан ${when(k.createdAt)} · последний запрос: ${when(k.lastUsedAt)} · всего запросов: ${k.uses}</p>
+          ${k.revokedAt ? '' : tx`<div class="actions">
+            <form method="post" action="/account/api-keys/players" class="inline"><input type="hidden" name="id" value="${esc(k.id)}"><input type="hidden" name="on" value="${k.players ? '0' : '1'}"><button type="submit" class="ghost">${k.players ? 'Закрыть данные игроков' : 'Открыть данные игроков'}</button></form>
+            <form method="post" action="/account/api-keys/revoke" class="inline" onsubmit="return confirm('Отозвать ключ ${esc(k.name)}? Клиент с ним сразу перестанет получать данные.')"><input type="hidden" name="id" value="${esc(k.id)}"><button type="submit" class="danger">Отозвать</button></form></div>`}
+        </div></details>`).join('')}</div>` : ''}
+    <details class="p" style="margin-top:8px"><summary><span class="dot" style="--c:#62d14b">+</span><div><b>Выдать ключ</b></div><span></span></summary>
+      <div class="in"><form method="post" action="/account/api-keys">
+        <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:2 1 220px"><label>Для кого ключ</label><input name="name" required maxlength="40" placeholder="Бот Telegram, бот Discord или мод"></div>
+        <div style="flex:1 1 120px"><label>Запросов в минуту</label><input name="perMin" inputmode="numeric" placeholder="${DEFAULT_KEY_PER_MIN}"></div></div>
+        <label class="opt" style="margin-top:12px"><input type="checkbox" name="players" value="1"><span>Данные игроков<small>Только свой бот или мод</small></span></label>
+        <div class="actions"><button type="submit">Выдать ключ</button></div></form></div></details>` : '';
 
   return shell(must ? 'Новый пароль' : 'Аккаунт', `
     <div class="who"><img src="${head(me.name)}" alt=""><div><h1>${esc(me.name)}</h1><div class="muted">${me.admin ? 'владелец сайта' : me.roleTags?.length ? esc(me.roleTags.map(r => r.name).join(', ')) : 'друг'}${me.local ? ' · вход с этого ПК без пароля' : ''}</div></div></div>
     ${fl}
-    ${pwForm}
+    ${must ? pwForm : users ? '' : `<div class="panel">${pwForm}</div>`}
     ${must ? `<div class="links" style="margin-top:18px"><form method="post" action="/logout"><button type="submit" class="ghost">Это не мой аккаунт — выйти</button></form></div>` : tx`<div class="links" style="margin-top:18px"><a class="btn ghost" href="${esc(next || '/')}">← На сайт</a>
       <form method="post" action="/account/logout-all"><button type="submit" class="ghost">Выйти на всех устройствах</button></form>
       ${me.local ? '' : '<form method="post" action="/logout"><button type="submit" class="ghost">Выйти</button></form>'}</div>`}
     ${must ? '' : list}
-    ${must ? '' : keyList}`, { wide: !!users && !must });
+    ${must ? '' : keyList}
+    ${must || !users ? '' : `<div class="panel" style="margin-top:28px">${pwForm}</div>`}`, { wide: !!users && !must });
 }
