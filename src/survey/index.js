@@ -127,7 +127,7 @@ function readCookie(req, name) {
  * @param {import('express').Express} app
  * @param {{ express: any, store: ReturnType<typeof createSurveyStore>, clientIp?: (req)=>string, requireAdmin: Function, goal?: number }} o
  */
-export function mountSurveyRoutes(app, { express, store, clientIp = req => req.ip, requireAdmin, goal = 100, langOf = () => 'ru', isOn = () => true }) {
+export function mountSurveyRoutes(app, { express, store, clientIp = req => req.ip, requireAdmin, need = () => requireAdmin, goal = 100, langOf = () => 'ru', isOn = () => true }) {
   const ipNew = new Map(); // ip → время создания новых анкет за сутки
   // Кто отвечает: вошедший — по нику (его ответы видны на любом устройстве), гость — по своей cookie
   const ridOf = req => {
@@ -169,9 +169,9 @@ export function mountSurveyRoutes(app, { express, store, clientIp = req => req.i
     res.json({ ok: true, answered, count: store.count() });
   });
 
-  app.get('/api/survey/results.csv', requireAdmin, (req, res) => {
+  app.get('/api/survey/results.csv', need('surveys.export'), (req, res) => {
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': tx`attachment; filename="survey-${new Date().toISOString().slice(0, 10)}.csv"`, 'Cache-Control': 'no-store' });
     res.send(store.csv());
   });
-  app.get('/api/survey/results', requireAdmin, (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...store.results(), goal }); });
+  app.get('/api/survey/results', need('surveys.results'), (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...store.results(), goal }); });
 }

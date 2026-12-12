@@ -3,6 +3,7 @@
 // (SMTP_USER / SMTP_PASS, адрес — MAIL_TO), уходит письмом владельцу. Тема письма всегда начинается с
 // «[Sky Guide] Отзыв» (раньше «[SkyBlock отзыв]») — по этой метке Claude находит письма в Gmail и разбирает их.
 // Адрес почты владельца живёт только в .env: в ответах API и на страницах его нет.
+import { rateLimit } from 'express-rate-limit';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -217,7 +218,7 @@ export function createFeedbackLimiter({ clock = () => Date.now() } = {}) {
 }
 
 /** Маршруты: отправка — всем (и Visitors), список и действия — только владельцу */
-export function mountFeedbackRoutes(app, { express, feedback, clientIp = req => req.ip, requireAdmin }) {
+export function mountFeedbackRoutes(app, { express, feedback, clientIp = req => req.ip, requireAdmin, need = () => requireAdmin, can = () => true, isOwner = () => true }) {
   const limit = createFeedbackLimiter();
   // Скриншот в base64 весит на треть больше файла
   const json = express.json({ limit: '2.2mb' });
@@ -232,17 +233,24 @@ export function mountFeedbackRoutes(app, { express, feedback, clientIp = req => 
     res.json({ ok: true, id: r.id });
   });
 
-  app.get('/api/admin/feedback', requireAdmin, (req, res) => {
-    res.set('Cache-Control', 'no-store').json({ items: feedback.list(), mail: feedback.mailStatus(), types: TYPES, tag: SUBJECT_TAG });
+  // Кто прислал (аккаунт и «как связаться») — по праву feedback.contacts; почта — только владельцу
+  app.get('/api/admin/feedback', need('feedback.read'), (req, res) => {
+    const who = can(req, 'feedback.contacts');
+    const owner = isOwner(req);
+    const items = feedback.list().map(({ user, contact, mailError, mailed, ...f }) => ({ ...f, ...(who ? { user, contact } : {}), ...(owner ? { mailError, mailed } : {}) }));
+    res.set('Cache-Control', 'no-store').json({ items, mail: owner ? feedback.mailStatus() : null, types: TYPES, tag: SUBJECT_TAG });
   });
-  app.get('/api/admin/feedback/:id/shot', requireAdmin, (req, res) => {
+  // Скриншоты читаются с диска: не больше 120 в минуту с одного адреса
+  // Скриншоты читаются с диска: не больше 120 в минуту с одного адреса
+  const shotRateLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: 'draft-7', legacyHeaders: false, keyGenerator: req => clientIp(req), validate: false, message: { error: 'Слишком часто, подожди немного' } });
+  app.get('/api/admin/feedback/:id/shot', shotRateLimit, need('feedback.read'), (req, res) => {
     const p = feedback.shotFile(req.params.id);
     if (!p || !fs.existsSync(p)) return res.status(404).end();
     res.set('Cache-Control', 'private, max-age=3600').sendFile(p);
   });
   const small = express.json({ limit: '2kb' });
-  app.post('/api/admin/feedback/:id/status', requireAdmin, small, (req, res) => res.json({ ok: feedback.setStatus(req.params.id, req.body?.status) }));
-  app.post('/api/admin/feedback/:id/delete', requireAdmin, (req, res) => res.json({ ok: feedback.remove(req.params.id) }));
+  app.post('/api/admin/feedback/:id/status', need('feedback.status'), small, (req, res) => res.json({ ok: feedback.setStatus(req.params.id, req.body?.status) }));
+  app.post('/api/admin/feedback/:id/delete', need('feedback.delete'), (req, res) => res.json({ ok: feedback.remove(req.params.id) }));
   app.post('/api/admin/feedback/:id/resend', requireAdmin, async (req, res) => {
     const ok = await feedback.resend(req.params.id);
     res.json({ ok, error: ok ? null : feedback.get(req.params.id)?.mailError || 'Почта не настроена' });

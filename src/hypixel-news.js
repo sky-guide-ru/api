@@ -161,21 +161,29 @@ export function createHypixelNewsJob(o) {
   };
 }
 
-export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need = () => requireAdmin, decide = null }) {
+export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need = () => requireAdmin, can = () => true, decide = null }) {
   const json = express.json({ limit: '64kb' });
   const wrap = fn => async (req, res) => {
     try { res.set('Cache-Control', 'no-store').json(await fn(req)); } catch (e) { res.status(e.status || 502).json({ error: String(e?.message || e) }); }
   };
-  app.get('/api/admin/hypixel-news', requireAdmin, wrap(() => job.status()));
+  app.get('/api/admin/hypixel-news', need('hnews.read'), wrap(() => job.status()));
+  // «Проверить сейчас» сразу пересказывает новые посты ИИ — поэтому и право на трату ключа Claude
   app.post('/api/admin/hypixel-news/check', need('hnews.check'), wrap(async () => { await job.check(); return job.status(); }));
-  // Claude по расписанию: очередь постов без пересказа и приём пересказа (через коннектор сайта с правами владельца)
+  // Кто пишет пересказ: ключ сервера или Claude по расписанию (только владелец). До PUT /:id, иначе «ai» примется за id поста
+  app.put('/api/admin/hypixel-news/ai', requireAdmin, json, wrap(req => ({ ai: job.setAi(req.body?.ai) })));
+  // Опубликованный пересказ уже на сайте: переписать его (руками или ИИ) может только тот, кто может публиковать
+  const live = async req => {
+    if (can(req, 'hnews.publish')) return;
+    const p = (await job.status()).posts.find(x => x.id === req.params.id);
+    if (p?.status === 'published') throw Object.assign(new Error('Пост уже на сайте: править его может тот, у кого есть право публиковать'), { status: 403 });
+  };
+  app.post('/api/admin/hypixel-news/:id/draft', need('hnews.ai'), wrap(async req => { await live(req); return { post: job.adminPost(await job.draft(req.params.id)) }; }));
+  app.put('/api/admin/hypixel-news/:id', need('hnews.edit'), json, wrap(async req => { await live(req); return { post: job.adminPost(job.edit(req.params.id, req.body || {})) }; }));
+  // Claude по расписанию: очередь постов без пересказа и приём пересказа (только владелец; облачная сессия ходит через коннектор)
   app.get('/api/admin/hypixel-news/queue', requireAdmin, wrap(() => ({ ai: job.ai(), posts: job.queue() })));
   app.post('/api/admin/hypixel-news/:id/submit', requireAdmin, json, wrap(req => ({ post: job.adminPost(job.submit(req.params.id, req.body || {})) })));
-  app.put('/api/admin/hypixel-news/ai', requireAdmin, json, wrap(req => ({ ai: job.setAi(req.body?.ai) })));
   // «Принять/Отклонить» правку справочника из блока «Сверка Claude» поста — то же решение, что на странице «Справочник»
   if (decide) app.post('/api/admin/hypixel-news/:id/review/:rid/:act', need('catalog.review'), wrap(req => ({ change: decide(req.params.rid, req.params.act) })));
-  app.post('/api/admin/hypixel-news/:id/draft', requireAdmin, wrap(async req => ({ post: job.adminPost(await job.draft(req.params.id)) })));
-  app.put('/api/admin/hypixel-news/:id', requireAdmin, json, wrap(req => ({ post: job.adminPost(job.edit(req.params.id, req.body || {})) })));
   for (const [act, status] of [['publish', 'published'], ['unpublish', 'draft'], ['skip', 'skipped']])
-    app.post(`/api/admin/hypixel-news/:id/${act}`, requireAdmin, wrap(req => ({ post: job.adminPost(job.setStatus(req.params.id, status)) })));
+    app.post(`/api/admin/hypixel-news/:id/${act}`, need('hnews.publish'), wrap(req => ({ post: job.adminPost(job.setStatus(req.params.id, status)) })));
 }

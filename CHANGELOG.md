@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- RU: core 0.5.58 — слежение за Hypixel: раз в 15 минут посты и данные Hypixel, пересборка справочника при обновлении Hypixel, правки из NEU/SkyHanni/вики ждут «Принять», пересказ без замечаний выходит сам; без ключа Claude очередь забирает облачная сессия через коннектор (инструменты `watch_*`, только владелец).
+- EN: core 0.5.58 — Hypixel watch: posts and Hypixel data every 15 minutes, catalog rebuild on Hypixel updates, NEU/SkyHanni/wiki edits wait for “Accept”, clean retells publish themselves; without a Claude key a scheduled cloud session takes the queue via the connector (`watch_*` tools, owner only).
+
+- RU: core 0.5.57 — у шагов-вещей пробной ручки `route` поле `obtain`: «как выполнить» по шагам (NPC, остров, ближайший варп, координаты, цена; шаги квеста Romero and Juliette из справочника).
+- EN: core 0.5.57 — item steps of the trial `route` endpoint carry `obtain`: step-by-step “how to do it” (NPC, island, nearest warp, coordinates, price; Romero and Juliette quest steps from the catalog).
+
+- RU: core 0.5.56 — расчёт «Что делать» (пробная ручка `route`): требования вещи и её ингредиентов, вещи с событий не предлагаются шагом, этап шага по справочнику.
+- EN: core 0.5.56 — plan calculation (trial `route` endpoint): item and ingredient requirements are checked, event-only items are not offered as steps, step stage comes from the catalog.
+
 - RU: core 0.5.54 и пробная ручка `/v1/players/:name/profiles/:profile/route` (в коннекторе — раздел `route`): новый расчёт «Что делать» на графе справочника, одно направление за раз. Страница сайта не меняется.
 - EN: core 0.5.54 and a trial endpoint `/v1/players/:name/profiles/:profile/route` (connector section `route`): the new graph-based plan, one direction at a time. The site page is unchanged.
 
