@@ -1,0 +1,15 @@
+// Адрес страницы «Что делать» на графе справочника (расчёт — planView в @sky-guide/core/plan)
+import * as corePlan from '@sky-guide/core/plan/index.js';
+import { makeCtx } from '@sky-guide/core/advisor/lib/util.js';
+
+/** GET /api/plan-view?style=auto|buy|farm — маршрут игрока: шаги «сейчас», «следующие этапы», режим профиля */
+export function mountPlanView(app, { getView }) {
+  app.get('/api/plan-view', async (req, res) => {
+    try {
+      const v = await getView(req);
+      if (!v?.member) return res.status(404).json({ error: 'Нет профиля' });
+      const ctx = makeCtx(v.member, v.analysis?.acc, v.analysis?.gear, {});
+      res.set('Cache-Control', 'no-store').json(corePlan.planView(ctx, { style: String(req.query.style || 'auto'), max: Math.min(+req.query.max || 6, 12), legacy: v.analysis?.roadmap || [] }));
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+}
