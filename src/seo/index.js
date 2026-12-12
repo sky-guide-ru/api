@@ -167,7 +167,7 @@ export function createSeo(deps) {
       const path = itemPath(it.id);
       const en = lang === 'en';
       const lore = (en && deps.items.loreEn?.(it.id)) || deps.items.lore(it.id);
-      const { name, html, description } = itemParts(it, lore, deps.priceOf?.(it.id) || 0, lang);
+      const { name, html, description, facts } = itemParts(it, lore, deps.priceOf?.(it.id) || 0, lang);
       // Связанные предметы: из чего крафтится, что из него делают, соседи по линейке — так карточки ссылаются друг на друга
       const related = itemLinks([...(it.whereToGet || []).flatMap(w => (w.cost || []).map(c => c.id)), ...(it.upgradesFrom || []), ...(it.upgradesTo || []), ...(it.family || []), ...(it.usedIn || [])]
         .filter(id => id !== it.id), en, ITEM_RELATED_LINKS);
@@ -175,7 +175,12 @@ export function createSeo(deps) {
         noindex: !indexable().ids.has(it.id),
         path, page: 'wiki', item: it.id, title: tx`${name} — ${(it.categoryRu || 'предмет').toLowerCase()} в Hypixel SkyBlock: как получить и цена`, description, ogType: 'article',
         body: tx`<article>${html}${related ? `<h2>${en ? 'Related items' : 'Связанные предметы'}</h2>${related}` : ''}</article>${nav()}`,
-        jsonld: [{ '@type': 'WebPage', name, description, inLanguage: en ? 'en' : 'ru', url: path }, crumbs([['Главная', '/'], ['Вики', '/wiki'], [name, path]])],
+        jsonld: [{
+          '@type': 'WebPage', name, description, inLanguage: en ? 'en' : 'ru', url: path, isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: '/' },
+          about: { '@type': 'VideoGame', name: 'Hypixel SkyBlock' },
+          mainEntity: { '@type': 'Thing', name: it.nameEn, ...(it.nameRu && it.nameRu !== it.nameEn && !en ? { alternateName: it.nameRu } : {}), description,
+            additionalProperty: facts.map(([k, v]) => ({ '@type': 'PropertyValue', name: k, value: v })) },
+        }, crumbs([['Главная', '/'], ['Вики', '/wiki'], [name, path]])],
       };
     }
     return null;
