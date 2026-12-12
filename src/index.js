@@ -10,6 +10,8 @@ import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
 import { rankFor } from '@sky-guide/core/rank.js';
 import { bingoRawFor, statusFor, knownStatus, skyblockNews } from '@sky-guide/core/live.js';
 import { guildFor } from '@sky-guide/core/guild.js';
+import * as corePlan from '@sky-guide/core/plan/index.js';
+import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -90,6 +92,7 @@ import { electionNow } from '@sky-guide/core/calendar/election-store.js';
 import { mountNewsRoutes } from './mount/news.js';
 import { createSurveyStore, mountSurveyRoutes } from './survey/index.js';
 import { createProgressSurveyStore, mountProgressSurveyRoutes } from './survey/progress.js';
+import { createSurveySwitches, mountSurveySwitchRoutes } from './survey/switches.js';
 import { mountPublicRoutes, renderIndexHtml, createGuestLimiter, publicConfig } from './public.js';
 import { mountLegalRoutes, hiddenPlayers } from './legal.js';
 import { createLeaderboard, createHiddenFilter, mountLeaderboardRoutes, leaderboardView } from './leaderboard.js';
@@ -391,6 +394,9 @@ app.use('/v1', createV1({
   summary: v => summarizeForCompare(v),
   plan: v => ({ player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
     steps: (v.analysis?.roadmap || []).filter(s => s.priority > 0).map(v1Step) }),
+  // новый расчёт «Что делать» на графе справочника (core plan/view.js): направления, шаги по выбранному, занятия. Пока только здесь, страница сайта его не показывает
+  route: (v, q = {}) => (planCatalog(), { player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
+    ...corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, { price: id => buyPriceOf(id) || priceOf(id) || 0 }), { style: q.style, focus: q.focus, max: q.max, legacy: v.analysis?.roadmap || [] }) }),
   money: v => {
     const extra = { networth: Number(v.analysis?.gear?.networth?.total) || 0 };
     const methods = v.analysis?.methods || moneyMod.moneyMethods(v.member, extra);
@@ -726,6 +732,9 @@ app.get('/api/inventory', async (req, res) => {
 const feedback = createFeedback({ dataDir: config.dataDir });
 mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin });
 // Справочник предметов и граф (core/catalog): раз в сутки пересобирается сам, отчёт — «Владельцу» → «Справочник» (data/catalog/)
+// граф плана берёт источники вещей и узлы из справочника: подхватываем каждую новую сборку
+let planCat = null;
+function planCatalog() { let c = null; try { c = catalogJob.get(); } catch { c = null; } if (c && c !== planCat) { corePlan.setCatalog(c); planCat = c; } }
 const catalogJob = createCatalogJob({
   dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
@@ -746,9 +755,13 @@ const hypixelNewsJob = createHypixelNewsJob({
 });
 mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
-mountSurveyRoutes(app, { express, store: createSurveyStore(config.dataDir), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru') });
+const surveySwitches = createSurveySwitches(config.dataDir);
+const surveyStore = createSurveyStore(config.dataDir), progressSurveyStore = createProgressSurveyStore(config.dataDir);
+mountSurveyRoutes(app, { express, store: surveyStore, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru'), isOn: () => surveySwitches.on('advisor') });
 // Опрос «Этапы прогресса» (/#/progress-survey): один раз на ник и браузер, итоги — только владельцу (data/progress-survey.json)
-mountProgressSurveyRoutes(app, { express, store: createProgressSurveyStore(config.dataDir), view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name) });
+mountProgressSurveyRoutes(app, { express, store: progressSurveyStore, view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name), isOn: () => surveySwitches.on('progress') });
+// Выключатели обоих опросов («Сервер» → «Опросы»)
+mountSurveySwitchRoutes(app, { express, switches: surveySwitches, counts: { progress: () => progressSurveyStore.size(), advisor: () => surveyStore.count() }, canView: auth.requireAdmin, canManage: auth.requireAdmin });
 app.get('/api/players/stats', (req, res) => res.json(players.stats()));
 mountLeaderboardRoutes(app, { board, express, isAdmin: req => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin) });
 
