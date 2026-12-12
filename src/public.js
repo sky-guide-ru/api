@@ -168,8 +168,10 @@ export function mountPublicRoutes(app, { env = process.env, seo = null, origin =
       const o = site(req), x = o ? seo.sitemapPart(o, req.params[0]) : null;
       return x ? day(res).type('application/xml').send(x) : next();
     });
-    app.get('/llms.txt', (req, res) => day(res).type('text/plain; charset=utf-8').send(seo.llms(site(req))));
-    app.get('/llms-full.txt', (req, res) => day(res).type('text/plain; charset=utf-8').send(seo.llmsFull(site(req))));
+    for (const [pre, lang] of [['', 'ru'], ['/en', 'en']]) {
+      app.get(`${pre}/llms.txt`, (req, res) => day(res).type('text/plain; charset=utf-8').send(seo.llms(site(req), lang)));
+      app.get(`${pre}/llms-full.txt`, (req, res) => day(res).type('text/plain; charset=utf-8').send(seo.llmsFull(site(req), lang)));
+    }
   }
   app.get(/^\/yandex_([0-9a-f]{8,32})\.html$/, (req, res, next) => {
     const code = req.params[0];
