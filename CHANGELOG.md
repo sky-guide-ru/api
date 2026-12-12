@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.57 — у шагов-вещей пробной ручки `route` поле `obtain`: «как выполнить» по шагам (NPC, остров, ближайший варп, координаты, цена; шаги квеста Romero and Juliette из справочника).
+- EN: core 0.5.57 — item steps of the trial `route` endpoint carry `obtain`: step-by-step “how to do it” (NPC, island, nearest warp, coordinates, price; Romero and Juliette quest steps from the catalog).
+
 - RU: core 0.5.56 — расчёт «Что делать» (пробная ручка `route`): требования вещи и её ингредиентов, вещи с событий не предлагаются шагом, этап шага по справочнику.
 - EN: core 0.5.56 — plan calculation (trial `route` endpoint): item and ingredient requirements are checked, event-only items are not offered as steps, step stage comes from the catalog.
 
