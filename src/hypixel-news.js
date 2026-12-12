@@ -117,15 +117,16 @@ export function createHypixelNewsJob(o) {
   };
 }
 
-export function mountHypixelNewsRoutes(app, { express, job, requireAdmin }) {
+export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need = () => requireAdmin }) {
   const json = express.json({ limit: '64kb' });
   const wrap = fn => async (req, res) => {
     try { res.set('Cache-Control', 'no-store').json(await fn(req)); } catch (e) { res.status(e.status || 502).json({ error: String(e?.message || e) }); }
   };
-  app.get('/api/admin/hypixel-news', requireAdmin, wrap(() => job.status()));
-  app.post('/api/admin/hypixel-news/check', requireAdmin, wrap(async () => { await job.check(); return job.status(); }));
-  app.post('/api/admin/hypixel-news/:id/draft', requireAdmin, wrap(async req => ({ post: job.adminPost(await job.draft(req.params.id)) })));
-  app.put('/api/admin/hypixel-news/:id', requireAdmin, json, wrap(req => ({ post: job.adminPost(job.edit(req.params.id, req.body || {})) })));
+  app.get('/api/admin/hypixel-news', need('hnews.read'), wrap(() => job.status()));
+  // «Проверить сейчас» сразу пересказывает новые посты ИИ — поэтому и право на трату ключа Claude
+  app.post('/api/admin/hypixel-news/check', need('hnews.check'), wrap(async () => { await job.check(); return job.status(); }));
+  app.post('/api/admin/hypixel-news/:id/draft', need('hnews.ai'), wrap(async req => ({ post: job.adminPost(await job.draft(req.params.id)) })));
+  app.put('/api/admin/hypixel-news/:id', need('hnews.edit'), json, wrap(req => ({ post: job.adminPost(job.edit(req.params.id, req.body || {})) })));
   for (const [act, status] of [['publish', 'published'], ['unpublish', 'draft'], ['skip', 'skipped']])
-    app.post(`/api/admin/hypixel-news/:id/${act}`, requireAdmin, wrap(req => ({ post: job.adminPost(job.setStatus(req.params.id, status)) })));
+    app.post(`/api/admin/hypixel-news/:id/${act}`, need('hnews.publish'), wrap(req => ({ post: job.adminPost(job.setStatus(req.params.id, status)) })));
 }

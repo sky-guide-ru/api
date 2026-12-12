@@ -225,31 +225,40 @@ export function pageData(settings, snap, ctx = {}) {
  * @param {{ express: any, requireAdmin: Function, settings: ReturnType<typeof createBotSettings>, guild: ReturnType<import('./discord-guild.js').createGuild>,
  *   env: object, ownerDiscord: () => string|null, testAlert?: () => Promise<any> }} o
  */
+/** Функции бота, которые видит и меняет только владелец */
+const OWNER_FEATURES = new Set(['alerts']);
+
 export function mountBotSettings(app, o) {
   const { settings, guild, env } = o;
   const json = o.express.json({ limit: '16kb' });
   const ctx = () => ({ env, token: guild.enabled, ownerDiscord: o.ownerDiscord?.() || null, commandsOk: true });
-  async function page(res, fresh = false, extra = {}) {
+  const need = o.need || (() => o.requireAdmin), isOwner = o.isOwner || (() => true);
+  // Не владельцу: без списка серверов бота и без тревог о сбоях (они пишут владельцу в личку или в его канал)
+  async function page(res, fresh = false, extra = {}, req = null) {
     let snap;
     try { snap = await guild.snapshot(fresh); } catch (e) { snap = { ok: false, error: e.message }; }
-    res.set('Cache-Control', 'no-store').json({ ...pageData(settings, snap, ctx()), ...extra });
+    const d = pageData(settings, snap, ctx());
+    if (req && !isOwner(req)) { d.guilds = []; d.features = d.features.filter(f => !OWNER_FEATURES.has(f.id)); d.owner = false; } else d.owner = true;
+    res.set('Cache-Control', 'no-store').json({ ...d, ...extra });
   }
+  // Функцию тревог меняет только владелец
+  const featureGuard = (req, res, next) => (OWNER_FEATURES.has(String(req.params.id)) && !isOwner(req) ? res.status(403).json({ error: 'Тревоги о сбоях настраивает только владелец сайта' }) : next());
   const fail = (res, e) => res.status(400).json({ error: String(e?.message || e).slice(0, 200) });
 
-  app.get('/api/admin/discord', o.requireAdmin, (req, res) => page(res, req.query.fresh === '1'));
+  app.get('/api/admin/discord', need('discord.view'), (req, res) => page(res, req.query.fresh === '1', {}, req));
   app.put('/api/admin/discord/guild', o.requireAdmin, json, (req, res) => {
     const r = settings.setGuild(req.body?.id);
     if (!r.ok) return fail(res, r.error);
     guild.forget();
     return page(res, true);
   });
-  app.put('/api/admin/discord/feature/:id', o.requireAdmin, json, (req, res) => {
+  app.put('/api/admin/discord/feature/:id', need('discord.features'), featureGuard, json, (req, res) => {
     const r = settings.set(String(req.params.id), { on: req.body?.on, values: req.body?.values });
     if (!r.ok) return fail(res, r.error);
-    return page(res);
+    return page(res, false, {}, req);
   });
   // «Создать канал»: бот создаёт канал с правами для себя и сразу выбирает его в функции
-  app.post('/api/admin/discord/feature/:id/channel', o.requireAdmin, json, async (req, res) => {
+  app.post('/api/admin/discord/feature/:id/channel', need('discord.create'), featureGuard, json, async (req, res) => {
     const feat = FEATURES.find(f => f.id === req.params.id);
     const f = feat?.fields.find(x => x.type === 'channel' && x.k === (req.body?.k || 'channel'));
     if (!f) return fail(res, 'Нет такого поля');
@@ -257,11 +266,11 @@ export function mountBotSettings(app, o) {
       const near = Object.values(settings.get(feat.id)).find(v => typeof v === 'string' && SNOWFLAKE.test(v)) || null;
       const c = await guild.createChannel(f.create || feat.id, { parentOf: near });
       settings.set(feat.id, { values: { [f.k]: c.id } });
-      return page(res, true, { done: `Канал #${c.name} создан, у бота в нём все нужные права` });
+      return page(res, true, { done: `Канал #${c.name} создан, у бота в нём все нужные права` }, req);
     } catch (e) { return fail(res, e.status === 403 ? 'У бота нет права «Управлять каналами». Дай его роли бота или создай канал сам и выбери в списке.' : e); }
   });
   // «Создать роль» / «Создать недостающие роли»: роли без прав, которые можно упоминать
-  app.post('/api/admin/discord/feature/:id/roles', o.requireAdmin, json, async (req, res) => {
+  app.post('/api/admin/discord/feature/:id/roles', need('discord.create'), featureGuard, json, async (req, res) => {
     const feat = FEATURES.find(f => f.id === req.params.id);
     if (!feat) return fail(res, 'Нет такой функции');
     try {
@@ -286,16 +295,17 @@ export function mountBotSettings(app, o) {
         }
       }
       if (Object.keys(values).length) settings.set(feat.id, { values });
-      return page(res, true, { done: made ? `Создано ролей: ${made}. Они без прав, их можно упоминать` : 'Все роли уже есть, выбраны в списках' });
+      return page(res, true, { done: made ? `Создано ролей: ${made}. Они без прав, их можно упоминать` : 'Все роли уже есть, выбраны в списках' }, req);
     } catch (e) { return fail(res, e.status === 403 ? 'У бота нет права «Управлять ролями»' : e); }
   });
   // «Проверить всё»: пробное сообщение в каждый выбранный канал (бот удалит его через 20 с) и тревога-проверка
-  app.post('/api/admin/discord/test', o.requireAdmin, async (req, res) => {
+  app.post('/api/admin/discord/test', need('discord.test'), async (req, res) => {
     const results = [];
     for (const feat of FEATURES) {
       const val = settings.get(feat.id);
       if (!val.on) continue;
-      if (feat.id === 'alerts') {
+      if (OWNER_FEATURES.has(feat.id)) {
+        if (!isOwner(req)) continue;
         try { const r = await o.testAlert?.(); results.push({ id: feat.id, ok: !!r?.ok, error: r?.error || null }); } catch (e) { results.push({ id: feat.id, ok: false, error: e.message }); }
         continue;
       }
@@ -303,6 +313,6 @@ export function mountBotSettings(app, o) {
       if (!f || !val[f.k]) continue;
       try { await guild.testMessage(val[f.k], `Проверка Sky Guide: сюда приходит «${feat.title}». Сообщение исчезнет само.`); results.push({ id: feat.id, ok: true }); } catch (e) { results.push({ id: feat.id, ok: false, error: e.message }); }
     }
-    return page(res, true, { results });
+    return page(res, true, { results }, req);
   });
 }

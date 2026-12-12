@@ -17,7 +17,10 @@ import path from 'node:path';
 import express from 'express';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
-import { createRoleStore, PERMS, COLORS, SECTIONS, OWNER_ONLY, permSummary } from './roles.js';
+import { createRoleStore, PERMS, COLORS, SECTIONS, OWNER_ONLY, permSummary, SERVER_VIEW } from './roles.js';
+
+/** Какие права действуют у игрока, вошедшего через Discord */
+const DISCORD_PERMS = new Set(['claude.players']);
 import { createUserStore, generatePassword, MIN_PASSWORD, validNick, fixNick, cleanPastedPassword } from './users.js';
 import { isEn } from '@sky-guide/core/i18n/lang.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
@@ -145,11 +148,12 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     return null;
   }
   const view = (w) => {
-    const u = w.u, admin = u.role === 'admin', have = roles.permsOf(u.roles);
+    // Игроку из Discord (вход без пароля сайта) права разделов владельца не действуют: только «Профили игроков в Claude»
+    const u = w.u, admin = u.role === 'admin', all = roles.permsOf(u.roles), have = u.publicAccount ? new Set([...all].filter(p => DISCORD_PERMS.has(p))) : all;
     const can = p => admin || have.has(p);
     // viewer — как раньше: смотрит только «Сервер», без советчика
-    return { name: u.name, role: u.role, admin, viewer: !admin && ['server.status', 'server.visits', 'server.errors'].some(p => have.has(p)) && !have.has('advisor.use'),
-      perms: admin ? PERMS.map(p => p.id) : [...have], planEditor: can('plan.edit'), serverView: ['server.status', 'server.visits', 'server.errors', 'server.hypixel'].some(can), advisor: admin || (!u.publicAccount && have.has('advisor.use')),
+    return { name: u.name, role: u.role, admin, viewer: !admin && SERVER_VIEW.some(p => have.has(p)) && !have.has('advisor.use'),
+      perms: admin ? PERMS.map(p => p.id) : [...have], planEditor: can('plan.edit'), serverView: SERVER_VIEW.some(can), advisor: admin || (!u.publicAccount && have.has('advisor.use')),
       roleTags: admin ? [] : roles.list().filter(r => (u.roles || []).includes(r.id)).map(r => ({ name: r.name, color: r.color })), owner: !u.publicAccount && users.isOwner(u.name), ...(u.publicAccount ? { uuid: u.uuid, publicAccount: true } : {}), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
   };
 
@@ -505,6 +509,10 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     isOwnerRequest: req => { const w = whoIs(req); return !!w && !w.u.publicAccount && users.isOwner(w.u.name); },
     /** Только для владельца/админа: middleware для опасных /api-маршрутов */
     requireAdmin: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin) ? next() : res.status(403).json({ error: 'Это может только владелец сайта' })),
+    /** Владелец или человек с любым из прав (роль на /account). Гостю — никогда */
+    requirePerm: (...ps) => (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin || ps.some(p => req.sbUser.perms?.includes(p))) ? next() : res.status(403).json({ error: 'Это действие открыто только владельцу сайта и тем, кому он выдал право' })),
+    /** Есть ли у запроса право (владелец — всё; гость — ничего) */
+    can: (req, p) => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin || !!req.sbUser.perms?.includes(p)),
     /** Владелец или друг с ролью «просмотр сервера»: только чтение страницы «Сервер» */
     requireServerView: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.serverView) ? next() : res.status(403).json({ error: 'Эта страница открыта только владельцу сайта и тем, кому он выдал роль' })),
     /** Владелец или человек с правом «Редактор „Что делать“» (роль на странице /account) */

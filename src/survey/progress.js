@@ -42,7 +42,7 @@ const readCookie = (req, name) => {
  * @param {import('express').Express} app
  * @param {{ express, store, view: (want)=>Promise<any>, clientIp?, requireAdmin, langOf?, hidden?: (name)=>boolean }} o
  */
-export function mountProgressSurveyRoutes(app, { express, store, view, clientIp = req => req.ip, requireAdmin, langOf = () => 'ru', hidden = () => false, isOn = () => true }) {
+export function mountProgressSurveyRoutes(app, { express, store, view, clientIp = req => req.ip, requireAdmin, need = () => requireAdmin, langOf = () => 'ru', hidden = () => false, isOn = () => true }) {
   const ipHits = new Map();
   // Снимок профиля по нику; профиль скрыт или не загрузился — анкета без строк по профилю (snap = null)
   const snapOf = async nick => {
@@ -93,12 +93,12 @@ export function mountProgressSurveyRoutes(app, { express, store, view, clientIp 
   });
 
   const stamp = () => new Date().toISOString().slice(0, 10);
-  app.get('/api/progress-survey/stats', requireAdmin, (req, res) => { res.set('Cache-Control', 'no-store'); res.json(statsOf(store.list())); });
-  app.get('/api/progress-survey/results.csv', requireAdmin, (req, res) => {
+  app.get('/api/progress-survey/stats', need('surveys.results'), (req, res) => { res.set('Cache-Control', 'no-store'); res.json(statsOf(store.list())); });
+  app.get('/api/progress-survey/results.csv', need('surveys.export'), (req, res) => {
     res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="progress-survey-${stamp()}.csv"`, 'Cache-Control': 'no-store' });
     res.send(toCsv(store.list()));
   });
-  app.get('/api/progress-survey/results.json', requireAdmin, (req, res) => {
+  app.get('/api/progress-survey/results.json', need('surveys.export'), (req, res) => {
     res.sbNoTranslate = true;
     res.set({ 'Content-Disposition': `attachment; filename="progress-survey-${stamp()}.json"`, 'Cache-Control': 'no-store' });
     res.json({ id: SURVEY_ID, exportedAt: Date.now(), responses: store.list() });

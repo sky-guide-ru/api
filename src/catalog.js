@@ -93,11 +93,11 @@ export function createCatalogJob(o) {
 }
 
 /** Страница «Владельцу» → «Справочник»: отчёт и кнопка «Пересобрать сейчас» */
-export function mountCatalogRoutes(app, { job, requireAdmin }) {
-  app.get('/api/admin/catalog', requireAdmin, (req, res) => {
+export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requireAdmin }) {
+  app.get('/api/admin/catalog', need('catalog.report'), (req, res) => {
     res.set('Cache-Control', 'no-store').json({ ...job.status(), report: job.report() });
   });
-  app.post('/api/admin/catalog/rebuild', requireAdmin, (req, res) => {
+  app.post('/api/admin/catalog/rebuild', need('catalog.rebuild'), (req, res) => {
     job.run({ reason: 'вручную' }).catch(() => null);
     res.status(202).json({ ok: true, running: true });
   });

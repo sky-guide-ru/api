@@ -60,6 +60,8 @@ export const SECTIONS = [
 /** Целиком только у владельца: никакой ролью не выдать */
 export const OWNER_ONLY = ['Ключ Hypixel', 'Ключи API: выдача, лимиты, расход', 'Аккаунты, пароли и роли'];
 
+/** Хоть одно из них открывает страницу «Сервер» */
+export const SERVER_VIEW = ['server.status', 'server.visits', 'server.errors', 'server.hypixel'];
 export const PERMS = SECTIONS.flatMap(s => s.perms.map(p => ({ ...p, section: s.id, sectionTitle: s.title })));
 const NEEDS = new Map(PERMS.filter(p => p.needs).map(p => [p.id, p.needs]));
 /** Прежние права → новые: «Страница „Сервер“» = то, что роль видела раньше; «Редактор» = смотреть + сохранять */
