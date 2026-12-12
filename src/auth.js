@@ -515,14 +515,6 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export const head = id => `/api/head/${encodeURIComponent(id || 'MHF_Steve')}?size=64`;
 
 const CSS = `
-  @font-face{font-family:'Onest';font-style:normal;font-display:swap;font-weight:400;src:url(/fonts/onest/onest-cyrillic-400-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-  @font-face{font-family:'Onest';font-style:normal;font-display:swap;font-weight:400;src:url(/fonts/onest/onest-latin-400-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-  @font-face{font-family:'Onest';font-style:normal;font-display:swap;font-weight:500;src:url(/fonts/onest/onest-cyrillic-500-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-  @font-face{font-family:'Onest';font-style:normal;font-display:swap;font-weight:500;src:url(/fonts/onest/onest-latin-500-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-  @font-face{font-family:'Onest';font-style:normal;font-display:swap;font-weight:600;src:url(/fonts/onest/onest-cyrillic-600-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-  @font-face{font-family:'Onest';font-style:normal;font-display:swap;font-weight:600;src:url(/fonts/onest/onest-latin-600-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-  @font-face{font-family:'Onest';font-style:normal;font-display:swap;font-weight:700;src:url(/fonts/onest/onest-cyrillic-700-normal.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
-  @font-face{font-family:'Onest';font-style:normal;font-display:swap;font-weight:700;src:url(/fonts/onest/onest-latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
   :root{--bg:#0a0a0a;--card:#141414;--card2:#1a1a1a;--card-b:#262626;--line2:#363636;--text:#ededed;--text2:#c8c8c8;--muted:#8f8f8f;--accent:#62d14b;--accent-d:#3fa437;--on-accent:#0a1a07;--gold:#ffd25a;--link:#f2cf6e;--red:#ff7d6b;color-scheme:dark}
   *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:'Onest','Inter',system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;
   background:var(--bg);color:var(--text);padding:24px 0}

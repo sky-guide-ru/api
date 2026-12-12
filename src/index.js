@@ -272,8 +272,6 @@ geo.start();
 app.post('/api/t', express.text({ type: () => true, limit: '16kb' }), beaconHandler(monitor, { clientIp: req => auth.clientIp(req), isOwner: req => auth.isOwnerRequest(req), build: () => buildId(), country: ip => geo.country(ip) }));
 // Публичный API /v1 и страница Swagger (/api/docs) — до входа: им не нужны cookie сайта, данные игроков — только по ключу
 mountDocs(app);
-// Шрифт сайта (Onest) для серверных страниц: вход, «Аккаунт», согласие коннектора — как у web, без CDN
-app.use('/fonts/onest', express.static(path.join(path.dirname(createRequire(import.meta.url).resolve('@fontsource/onest/package.json')), 'files'), { maxAge: '30d', immutable: true, index: false }));
 const corePkg = (() => { try { return createRequire(import.meta.url)('@sky-guide/core/package.json'); } catch { return {}; } })();
 const playerView = want => (players.isOwner(want) ? Promise.resolve({ owner: true, want, ...state }) : players.get(want));
 const v1Step = s => ({ id: s.id, cat: s.cat, priority: s.priority, effort: s.effort || null, title: s.title, why: s.why || '', how: s.how || [],
