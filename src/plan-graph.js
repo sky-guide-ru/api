@@ -20,7 +20,7 @@ function clean(e, by, at) {
 }
 
 /**
- * core — модуль `@sky-guide/core/plan/index.js` (BASE, mergeGraph, setOverlay, validateOverlay, planFor, unverified),
+ * core — модуль `@sky-guide/core/plan/index.js` (goalTree, describeAll, setOverlay, validateOverlay, planFor),
  * makeCtx — `@sky-guide/core/advisor/lib/util.js`.
  */
 export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.now() } = {}) {
@@ -30,7 +30,8 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   // слой из файла мог устареть вместе с графом: невалидный не подключаем, сайт работает на автографе
   const apply = overlay => core.setOverlay(overlay);
   let broken = null;
-  const errs0 = core.validateOverlay(core.BASE, st.overlay);
+  const validate = ops => core.validateOverlay(ops).errors;
+  const errs0 = validate(st.overlay);
   if (errs0.length) { broken = errs0; apply([]); } else apply(st.overlay);
 
   const persist = () => {
@@ -41,20 +42,20 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
     fs.renameSync(tmp, file);
   };
 
-  /** Дерево автографа без правок владельца (для сравнения: что в слое, а что пришло из core). Считается один раз: автограф меняется только с новым тегом core. */
-  let autoView = null;
+  /** Дерево автографа без правок владельца (для сравнения: что в слое, а что пришло из справочника). Чистый расчёт, кэш на минуту: справочник пересобирается раз в сутки */
+  let autoView = null, autoAt = 0;
   function auto() {
-    if (autoView) return autoView;
-    try { apply([]); autoView = { graph: core.mergeGraph(core.BASE, []), tree: core.goalTree(), nodes: core.describeAll() }; } finally { apply(st.overlay); }
+    if (autoView && clock() - autoAt < 60_000) return autoView;
+    autoView = { tree: core.goalTree({ overlay: [] }), nodes: core.describeAll({ overlay: [] }) };
+    autoAt = clock();
     return autoView;
   }
 
-  /** Граф целиком для редактора: автограф, слой, итог после слияния, ошибки и непроверенные факты */
+  /** Граф целиком для редактора: автограф, слой, итог после слияния и ошибки */
   function snapshot() {
-    const graph = core.mergeGraph(core.BASE, st.overlay);
     return {
-      rev: st.rev, base: core.BASE, auto: auto(), overlay: st.overlay, graph, nodes: core.describeAll(), tree: core.goalTree(), actions: [...HOWTO_ACTIONS], errors: broken || [],
-      unverified: graph.requires.filter(r => !r.checked).map(r => ({ to: r.to, note: r.note || r.src })),
+      rev: st.rev, auto: auto(), overlay: st.overlay, nodes: core.describeAll({ overlay: st.overlay }), tree: core.goalTree({ overlay: st.overlay }),
+      actions: [...HOWTO_ACTIONS], errors: broken || [],
     };
   }
 
@@ -64,14 +65,14 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
     if (raw.length > MAX_EDITS) return { overlay: [], errors: [`Слишком много правок (больше ${MAX_EDITS})`] };
     const at = new Date(clock()).toISOString();
     const overlay = raw.map(e => clean(e, by, at));
-    return { overlay, errors: core.validateOverlay(core.BASE, overlay) };
+    return { overlay, errors: validate(overlay) };
   }
 
-  /** Граф и описания нод так, как они выглядят с кандидатом слоя (для холста до сохранения). Граф ядра на время расчёта подменяется. */
+  /** Граф и описания нод так, как они выглядят с кандидатом слоя (для холста до сохранения): чистый расчёт, сохранённый граф не трогается. */
   function draft(raw, by) {
     const c = check(raw, by);
     if (c.errors.length) return { ok: false, errors: c.errors };
-    try { apply(c.overlay); return { ok: true, errors: [], graph: core.mergeGraph(core.BASE, c.overlay), nodes: core.describeAll(), tree: core.goalTree() }; } finally { apply(st.overlay); }
+    return { ok: true, errors: [], nodes: core.describeAll({ overlay: c.overlay }), tree: core.goalTree({ overlay: c.overlay }) };
   }
 
   function save(raw, { by = 'владелец', note = '', rev } = {}) {
@@ -96,7 +97,7 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   function rollback(rev, { by = 'владелец' } = {}) {
     const h = st.history.find(x => x.rev === Number(rev));
     if (!h) return { ok: false, status: 404, errors: ['Такой записи в истории нет'] };
-    const errors = core.validateOverlay(core.BASE, h.overlay);
+    const errors = validate(h.overlay);
     if (errors.length) return { ok: false, status: 400, errors: ['Этот слой уже не подходит к графу: ' + errors[0]] };
     return commit(h.overlay, { by, note: `Откат к правке №${h.rev}`, kind: 'rollback' });
   }
@@ -152,13 +153,11 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   return { snapshot, check, draft, states, save, rollback, history, preview };
 }
 
-export function mountPlanGraph(app, { express, requireAdmin, graph, viewFor, whoami = () => 'владелец', recipeOf = () => null }) {
+export function mountPlanGraph(app, { express, requireAdmin, graph, viewFor, whoami = () => 'владелец' }) {
   const json = express.json({ limit: '1mb' });
   const nc = res => res.set('Cache-Control', 'no-store');
   const fail = (res, r) => nc(res).status(r.status || 400).json({ errors: r.errors });
   app.get('/api/admin/plan-graph', requireAdmin, (req, res) => nc(res).json(graph.snapshot()));
-  // рецепт предмета для новой цели: из чего делается (ингредиенты подставляются связями «нужно сначала»)
-  app.get('/api/admin/plan-graph/recipe/:id', requireAdmin, (req, res) => { const r = recipeOf(String(req.params.id).slice(0, 80)); return r ? nc(res).json(r) : nc(res).status(404).json({ errors: ['Предмета нет в справочнике'] }); });
   app.get('/api/admin/plan-graph/history', requireAdmin, (req, res) => nc(res).json({ history: graph.history() }));
   // проверка и черновик: ошибки и, если их нет, граф с описаниями нод для холста (слой ещё не сохранён)
   app.post('/api/admin/plan-graph/check', requireAdmin, json, (req, res) => nc(res).json(graph.draft(req.body?.overlay, whoami(req))));

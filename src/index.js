@@ -699,7 +699,7 @@ const feedback = createFeedback({ dataDir: config.dataDir });
 mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin });
 // Справочник предметов и граф (core/catalog): раз в сутки пересобирается сам, отчёт — «Владельцу» → «Справочник» (data/catalog/)
 const catalogJob = createCatalogJob({
-  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
+  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog, onBuilt: c => corePlan.setCatalog(c), // граф плана берёт источники вещей и узлы HotM/Garden/островов из справочника
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
 });
 mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin });
@@ -803,18 +803,10 @@ mountHypixelKey(app, {
   health: () => { const h = apiStats.snapshot().hypixel; return h.keyErrorAt > (h.keyOkAt || 0) ? { state: 'invalid', error: h.keyError } : { state: h.keyOkAt ? 'ok' : 'unknown' }; },
 });
 // Редактор нод «Что делать» (только владельцу): слой правок data/plan-overlay.json поверх графа core
+{ const c0 = catalogJob.get(); if (c0) corePlan.setCatalog(c0); }
 const planGraph = createPlanGraph({ file: path.join(config.dataDir, 'plan-overlay.json'), core: corePlan, makeCtx: advisorCtx });
 mountPlanGraph(app, {
   express, requireAdmin: auth.requireAdmin, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
-  recipeOf: id => {
-    const it = neu.items.get(id); if (!it) return null;
-    const name = (itemName(id) || id).replace(/§./g, '');
-    for (const r of [it.recipe, ...(it.recipes || [])].filter(Boolean)) {
-      const ings = [...Object.entries(r).filter(([k, v]) => /^[ABC][123]$/.test(k) && v).map(([, v]) => String(v).split(':')[0]), ...(r.inputs || []).map(v => String(v).split(':')[0])];
-      if (ings.length) return { id, name, ingredients: [...new Set(ings)] };
-    }
-    return { id, name, ingredients: [] };
-  },
 });
 mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {

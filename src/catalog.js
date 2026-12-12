@@ -17,7 +17,7 @@ const HISTORY = 30;
  *   loadSkyhanni: () => Promise<{ constants: object, islandGraphs: object }>,
  *   loadWiki?: () => Promise<{ data?: object }>,
  *   build: Function, price?: Function, every?: number, clock?: () => number, log?: Function,
- *   coreVersion?: string|null,
+ *   coreVersion?: string|null, onBuilt?: (catalog: object) => void,
  * }} o
  */
 export function createCatalogJob(o) {
@@ -61,6 +61,7 @@ export function createCatalogJob(o) {
           writeAtomic('catalog.json.gz', zlib.gzipSync(JSON.stringify(next)));
         }
         cat = next;
+        try { o.onBuilt?.(cat); } catch (e) { console.warn('[справочник] onBuilt:', e.message); }
         const r = next.report;
         history = [{ version: next.version, at: next.builtAt, ms: clock() - t0, reason, items: r.totals.items, sources: r.totals.sources, nodes: r.totals.nodes, edges: r.totals.edges, noSource: r.noSource.withoutText, unresolved: r.unresolved.count, added: r.diff?.addedCount ?? null }, ...history].slice(0, HISTORY);
         if (dir) writeAtomic('history.json', JSON.stringify(history));
