@@ -39,6 +39,7 @@
 - `GET /api/news`
 - `GET /api/news/latest`
 - `GET /api/packs`
+- `GET /api/packs/probe/:id`
 - `GET /api/part/:name`
 - `GET /api/player-skin/:uuid`
 - `GET /api/players/stats`
