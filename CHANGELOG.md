@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: «API и правила» (RU/EN) и описание API: ключи — только официальным продуктам и сервисам Sky Guide (в том числе доверенных разработчиков с одобрения сайта), без «выдаёт владелец» и «ключ личный»; за нарушения — «доступ может быть ограничен».
+- EN: API terms (RU/EN) and API docs: keys only for official Sky Guide products and services; dropped "issued by the owner" and "a key is personal".
+
 - RU: Коннектор Claude `/mcp` (docs/mcp.md): MCP-сервер только на чтение, вход OAuth (DCR + PKCE) для любого аккаунта сайта, 10 инструментов (справочник через `core/catalog/fact.js`, остальное — через `/v1`), профили игроков — владельцу и праву `claude.players`, «Подключения Claude» на `/account`. Ключи API: журнал последних запросов и смена лимита на `/account`. 
 - EN: Claude connector `/mcp` (docs/mcp.md): read-only MCP server, OAuth (DCR + PKCE) for any site account, 10 tools (catalog via `core/catalog/fact.js`, the rest via `/v1`), player profiles for the owner and the `claude.players` permission, "Claude connections" on `/account`. API keys: request log and limit change on `/account`. 
 
