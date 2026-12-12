@@ -480,7 +480,12 @@ const CSS = `
   *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:'Onest','Inter',system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;
   background:var(--bg);color:var(--text);padding:24px 0}
   .card{width:min(94vw,420px);padding:24px 22px;border-radius:16px;background:var(--card);border:1px solid var(--card-b);box-shadow:0 10px 30px rgba(0,0,0,.25)}
-  .wide{width:min(96vw,820px)}
+  .wide{width:min(96vw,1240px);background:transparent;border:0;box-shadow:none;padding:6px 0}
+  body:has(.wide){align-content:start;place-items:start center}
+  .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}.cols>div>h2:first-child{margin-top:20px}.cols>*{align-self:start}
+  @media(min-width:981px){.cols{grid-template-rows:auto 1fr}.cols>:nth-child(1){grid-column:1;grid-row:1/span 2}.cols>:nth-child(2){grid-column:2;grid-row:1}.cols>:nth-child(3){grid-column:2;grid-row:2}}
+  @media(max-width:980px){.cols{grid-template-columns:1fr}}
+  @media(max-width:560px){.actions{flex-direction:column;align-items:stretch}.actions>*,.actions form{width:100%}.actions button{width:100%}.actions .end{margin-left:0}}
   h1{margin:0 0 4px;font-size:20px;color:var(--gold)}
   h2{margin:28px 0 10px;font-size:15px;color:var(--text);letter-spacing:.2px}
   p{margin:0 0 16px;color:var(--muted);line-height:1.5}code{color:var(--gold);background:rgba(255,255,255,.07);padding:1px 6px;border-radius:6px;font-size:12px}
@@ -488,9 +493,9 @@ const CSS = `
   input,select{width:100%;padding:10px 12px;font:inherit;font-size:14px;border-radius:10px;border:1px solid var(--line2);background:#0e0e0e;color:var(--text);outline:none}
   input:focus,select:focus{border-color:#8f8f8f}
   input[type=color]{padding:2px;height:38px;width:60px;cursor:pointer}
-  button,.btn{display:inline-block;text-align:center;text-decoration:none;width:100%;margin-top:14px;padding:10px 16px;font:inherit;font-size:14px;font-weight:700;border:0;border-radius:10px;cursor:pointer;color:var(--on-accent);background:linear-gradient(135deg,var(--accent),var(--accent-d));transition:transform .15s,box-shadow .2s,background-color .15s}
-  button:hover,.btn:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(98,209,75,.3)}
-  .ghost{background:rgba(255,255,255,.06);color:var(--text);border:1px solid var(--line2)}.ghost:hover{background:rgba(255,255,255,.1);box-shadow:none}
+  button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-align:center;text-decoration:none;width:100%;margin-top:14px;padding:8px 16px;font:inherit;font-size:14px;font-weight:600;line-height:1.25;border:0;border-radius:10px;cursor:pointer;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent-d));transition:transform .15s,box-shadow .2s,background-color .15s}
+  button:hover,.btn:hover{transform:translateY(-1px);box-shadow:0 6px 20px rgba(214,214,214,.45)}button:active,.btn:active{transform:scale(.98);box-shadow:none}
+  .ghost{background:rgba(255,255,255,.06);color:#fff;border:1px solid var(--card-b)}.ghost:hover{background:rgba(255,255,255,.1);box-shadow:none}
   .danger{background:transparent;color:var(--red);border:1px solid #5a2f2a}.danger:hover{background:rgba(255,125,107,.08);box-shadow:none}
   .err{margin-top:10px;color:var(--red);font-size:14px}
   .note{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--card-b);color:var(--text2);font-size:13px;line-height:1.45}
@@ -526,7 +531,7 @@ const CSS = `
   .chip.ok{background:rgba(98,209,75,.15);color:#b7efab}.chip.wait{background:rgba(255,210,90,.14);color:var(--gold)}.chip.admin{background:rgba(255,210,90,.18);color:var(--gold)}
   .muted{color:var(--muted);font-size:12px}
   .links{display:flex;gap:10px;flex-wrap:wrap}.links>*{flex:1 1 160px}
-  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.actions>*,.actions form{flex:0 0 auto}.actions button{width:auto;margin-top:0}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}.actions>*,.actions form{flex:0 0 auto;margin:0}.actions button{width:auto;margin-top:0;min-height:36px}.actions .end{margin-left:auto}
   label.check{display:flex;gap:10px;align-items:flex-start;line-height:1.45;margin-top:14px}label.check input{width:auto;margin-top:3px;flex:none}
   a{color:var(--link)}.legal{margin-top:16px;font-size:12px;color:var(--muted);text-align:center}.legal a{color:var(--muted)}
   form.inline{display:inline}
@@ -621,15 +626,15 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
   const permBoxes = ids => `<div class="opts">${PERMS.map(p => `<label class="opt"><input type="checkbox" name="perms" value="${p.id}"${(ids || []).includes(p.id) ? ' checked' : ''}><span>${esc(p.title)}<small>${esc(p.desc)}</small></span></label>`).join('')}</div>`;
 
   const list = users ? tx`
-    <h2>Люди</h2>
+    <div><h2>Люди</h2>
     <p>Друг входит со своим ником и паролем, который ты ему выдашь. Игроки, которые входят через Discord, появляются в списке после первого входа. Права дают роли: у человека их может быть несколько, права складываются.</p>
-    <div class="users">${users.map(u => tx`
+    <div class="users">${users.map((u, i) => tx`
       <details class="p"><summary><img src="${head(u.name)}" alt="">
-        <div><b>${esc(u.name)}</b>${u.owner ? '<span class="chip admin">владелец</span>' : ''}${u.hasPassword ? (u.mustChange && !u.owner ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '') : '<span class="chip wait">ждёт пароль</span>'}
+        <div><b>${esc(u.name)}</b>${u.owner ? '' : u.hasPassword ? (u.mustChange ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '') : '<span class="chip wait">ждёт пароль</span>'}
           <div class="pills">${u.owner ? '<span class="pill" style="--c:#ffd25a">Владелец</span>' : rolePills(u.roles)}</div></div>
         <span class="muted">вход: ${when(u.lastLoginAt)}</span></summary>
         <div class="in">${u.owner ? '<p style="margin:12px 0 0">Владелец может всё. Свой пароль меняется в блоке «Мой пароль» ниже.</p>' : tx`
-          <form method="post" action="/account/users/update">
+          <form method="post" action="/account/users/update" id="uf${i}">
             <input type="hidden" name="name" value="${esc(u.name)}"><input type="hidden" name="rolesForm" value="1">
             <label>Роли</label>${roleBoxes(u.roles)}
             <div class="row" style="margin-top:6px">
@@ -637,11 +642,11 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
               <div><label>Профиль SkyBlock (пусто — тот, где играет)</label><input name="profile" value="${esc(u.profile)}" maxlength="40" placeholder="Pomegranate"></div>
               <div><label>Лимит ИИ-советчика, $/день</label><input name="dailyUsd" value="${u.dailyUsd ?? ''}" inputmode="decimal" placeholder="по умолчанию"></div>
             </div>
-            <div class="actions"><button type="submit">Сохранить</button></div>
           </form>
           <div class="actions">
-            <form method="post" action="/account/users/reset" class="inline"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="ghost">${u.hasPassword ? 'Выдать новый пароль' : 'Выдать пароль'}</button></form>
-            <form method="post" action="/account/users/delete" class="inline" onsubmit="return confirm('Удалить аккаунт ${esc(u.name)}? Друг больше не сможет войти, история его чата с советчиком сотрётся.')"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="danger">Удалить</button></form>
+            <button type="submit" form="uf${i}">Сохранить</button>
+            <form method="post" action="/account/users/reset"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="ghost">${u.hasPassword ? 'Выдать новый пароль' : 'Выдать пароль'}</button></form>
+            <form method="post" action="/account/users/delete" class="end" onsubmit="return confirm('Удалить аккаунт ${esc(u.name)}? Друг больше не сможет войти, история его чата с советчиком сотрётся.')"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="danger">Удалить</button></form>
           </div>`}
         </div></details>`).join('')}
       ${players.map(a => tx`
@@ -657,29 +662,29 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
         <div style="flex:1 1 160px"><label>Профиль (необязательно)</label><input name="profile" maxlength="40" placeholder="тот, где играет"></div></div>
         <label>Роли</label>${roleBoxes(['friend'])}
         <div class="actions"><button type="submit">Создать</button></div>
-      </form></div></details>
+      </form></div></details></div>
 
-    <h2>Роли</h2>
+    <div><h2>Роли</h2>
     <p>Роль — название, цвет и набор прав, как на сервере Discord. Откат чужих правок, аккаунты и роли, ключи и настройки сервера остаются только у владельца.</p>
-    <div class="users">${roleList.map(r => tx`
+    <div class="users">${roleList.map((r, i) => tx`
       <details class="p"><summary><span class="dot" style="--c:${esc(r.color)}">●</span>
         <div>${pill(r)}${r.builtin ? '<span class="chip">готовая</span>' : ''}<div class="muted" style="margin-top:4px">${r.perms.length ? esc(r.perms.map(p => PERMS.find(x => x.id === p)?.title).filter(Boolean).join(', ')) : 'Без особых прав'}</div></div>
         <span class="muted">${users.filter(u => (u.roles || []).includes(r.id)).length + players.filter(a => (a.roles || []).includes(r.id)).length} чел.</span></summary>
-        <div class="in"><form method="post" action="/account/roles/update"><input type="hidden" name="id" value="${esc(r.id)}">
+        <div class="in"><form method="post" action="/account/roles/update" id="rf${i}"><input type="hidden" name="id" value="${esc(r.id)}">
           <div class="row" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><div style="flex:1 1 200px"><label>Название</label><input name="name" value="${esc(r.name)}" maxlength="30" required></div><div><label>Цвет</label><input type="color" name="color" value="${esc(r.color)}"></div></div>
-          <label>Права</label>${permBoxes(r.perms)}
-          <div class="actions"><button type="submit">Сохранить</button></div></form>
-          ${r.builtin ? '' : tx`<div class="actions"><form method="post" action="/account/roles/delete" class="inline" onsubmit="return confirm('Удалить роль ${esc(r.name)}? Она пропадёт у всех, кому выдана.')"><input type="hidden" name="id" value="${esc(r.id)}"><button type="submit" class="danger">Удалить роль</button></form></div>`}
+          <label>Права</label>${permBoxes(r.perms)}</form>
+          <div class="actions"><button type="submit" form="rf${i}">Сохранить</button>
+          ${r.builtin ? '' : tx`<form method="post" action="/account/roles/delete" class="end" onsubmit="return confirm('Удалить роль ${esc(r.name)}? Она пропадёт у всех, кому выдана.')"><input type="hidden" name="id" value="${esc(r.id)}"><button type="submit" class="danger">Удалить роль</button></form>`}</div>
         </div></details>`).join('')}
     </div>
     <details class="p" style="margin-top:8px"><summary><span class="dot" style="--c:#62d14b">+</span><div><b>Новая роль</b></div><span></span></summary>
       <div class="in"><form method="post" action="/account/roles">
         <div class="row" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><div style="flex:1 1 200px"><label>Название</label><input name="name" maxlength="30" required placeholder="Например, Модератор"></div><div><label>Цвет</label><input type="color" name="color" value="${COLORS[2]}"></div></div>
         <label>Права</label>${permBoxes([])}
-        <div class="actions"><button type="submit">Создать роль</button></div></form></div></details>` : '';
+        <div class="actions"><button type="submit">Создать роль</button></div></form></div></details></div>` : '';
 
   const keyList = keys ? tx`
-    <h2>Ключи API</h2>
+    <div><h2>Ключи API</h2>
     <p>Ключ даёт свой лимит запросов к <a href="/api/docs/">API /v1</a>. Данные игроков — только ключам с галочкой «данные игроков»: ставьте её лишь своим клиентам (свой бот, свой мод). Правила Hypixel запрещают отдавать данные их API сторонним разработчикам. Условия для всех — на странице <a href="/api-terms">API и правила</a>. Хранится только хеш: потерянный ключ можно лишь отозвать и выдать новый.</p>
     ${keys.length ? `<div class="users">${keys.map(k => tx`
       <details class="p"><summary><span class="dot" style="--c:${k.revokedAt ? '#8f8f8f' : '#62d14b'}">⚿</span>
@@ -695,7 +700,7 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
         <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:2 1 220px"><label>Для кого ключ</label><input name="name" required maxlength="40" placeholder="Бот Telegram, бот Discord или мод"></div>
         <div style="flex:1 1 120px"><label>Запросов в минуту</label><input name="perMin" inputmode="numeric" placeholder="${DEFAULT_KEY_PER_MIN}"></div></div>
         <label class="opt" style="margin-top:12px"><input type="checkbox" name="players" value="1"><span>Данные игроков<small>Только свой бот или мод</small></span></label>
-        <div class="actions"><button type="submit">Выдать ключ</button></div></form></div></details>` : '';
+        <div class="actions"><button type="submit">Выдать ключ</button></div></form></div></details></div>` : '';
 
   return shell(must ? 'Новый пароль' : 'Аккаунт', `
     <div class="who"><img src="${head(me.name)}" alt=""><div><h1>${esc(me.name)}</h1><div class="muted">${me.admin ? 'владелец сайта' : me.roleTags?.length ? esc(me.roleTags.map(r => r.name).join(', ')) : 'друг'}${me.local ? ' · вход с этого ПК без пароля' : ''}</div></div></div>
@@ -704,7 +709,6 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
     ${must ? `<div class="links" style="margin-top:18px"><form method="post" action="/logout"><button type="submit" class="ghost">Это не мой аккаунт — выйти</button></form></div>` : tx`<div class="links" style="margin-top:18px"><a class="btn ghost" href="${esc(next || '/')}">← На сайт</a>
       <form method="post" action="/account/logout-all"><button type="submit" class="ghost">Выйти на всех устройствах</button></form>
       ${me.local ? '' : '<form method="post" action="/logout"><button type="submit" class="ghost">Выйти</button></form>'}</div>`}
-    ${must ? '' : list}
-    ${must ? '' : keyList}
+    ${must || !users ? '' : `<div class="cols">${list}${keyList}</div>`}
     ${must || !users ? '' : `<div class="panel" style="margin-top:28px">${pwForm}</div>`}`, { wide: !!users && !must });
 }
