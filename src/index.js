@@ -43,7 +43,7 @@ import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWat
 import { bazaarFlips, craftFlips, cropProfits, npcPrices } from '@sky-guide/core/analysis/money.js';
 import { iconMeta, getSkin, getTexture, getRender, getAvatar } from '@sky-guide/core/icons.js';
 import { loadPacks, packs, probePacks } from '@sky-guide/core/packs.js';
-import { syncOfficialPack } from '@sky-guide/core/pack-sync.js';
+import { syncOfficialPack, autoPacksDir } from '@sky-guide/core/pack-sync.js';
 import { rarityRu } from '@sky-guide/core/i18n/ru.js';
 import { fillPetLore } from '@sky-guide/core/lib/pet-lore.js';
 import { getItemRu, getLoreRu, getLoreEn, allItems, searchItems, normalizeId, loadFromNeuAsync, translateLore as translateLoreRu, translateLoreLine as translateLoreLineRu } from '@sky-guide/core/items-ru/index.js';
@@ -1096,7 +1096,11 @@ app.get('/api/packs/probe/:id', (req, res) => {
   const id = String(req.params.id);
   if (!/^[A-Za-z0-9_;:\-]+$/.test(id)) return res.status(400).json({ error: 'bad id' });
   const raw = neu.items.get(id)?.rawNbt || '';
-  res.json({ inNeu: neu.items.has(id), neuItems: neu.items.size, ...probePacks(id, (/ItemModel:"([^"]+)"/.exec(raw) || [])[1]) });
+  const dir = autoPacksDir();
+  const sync = { dir, files: (() => { try { return fs.readdirSync(dir).map(f => ({ f, size: fs.statSync(path.join(dir, f)).size, mtime: fs.statSync(path.join(dir, f)).mtime })); } catch (e) { return e.message; } })(),
+    meta: (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'official.json'), 'utf8')); } catch (e) { return e.message; } })(),
+    packsDir: (() => { try { return fs.readdirSync(config.packsDir); } catch (e) { return e.message; } })(), core: (() => { try { return JSON.parse(fs.readFileSync(new URL('../node_modules/@sky-guide/core/package.json', import.meta.url), 'utf8')).version; } catch (e) { return e.message; } })() };
+  res.json({ sync, inNeu: neu.items.has(id), neuItems: neu.items.size, ...probePacks(id, (/ItemModel:"([^"]+)"/.exec(raw) || [])[1]) });
 });
 app.post('/api/packs/reload', auth.requireAdmin, (req, res) => { packInfo = loadPacks(); res.json(packInfo); });
 app.get('/api/icon/:id', (req, res) => res.json(iconMeta(req.params.id)));
