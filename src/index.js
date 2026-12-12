@@ -119,6 +119,7 @@ import { createFeedback, mountFeedbackRoutes } from './feedback.js';
 import { langMiddleware, isEn, inLang, translateDeep, getTranslator, preferredLang } from '@sky-guide/core/i18n/lang.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
 import { createV1 } from './v1/index.js';
+import { createMcp, internalSecret } from './mcp/index.js';
 import { createCatalogJob, mountCatalogRoutes } from './catalog.js';
 import { createHypixelNewsJob, mountHypixelNewsRoutes } from './hypixel-news.js';
 import { getJson } from '@sky-guide/core/http.js';
@@ -156,7 +157,11 @@ app.use(gzip()); // сжатие JSON/JS/CSS: профиль и сайт гру�
 setTimeout(() => getTranslator(), 3000).unref(); // словарь английской версии собираем заранее, а не на первом запросе
 app.use(langMiddleware()); // английская версия (/en/): язык запроса и перевод ответов — server/i18n/lang.js
 // Ключи /v1 для своих бота и мода (data/api-keys.json): выдаёт и отзывает владелец на странице «Аккаунт»
-const apiKeys = createKeyStore({ dataDir: config.dataDir });
+// Ключ API сверх лимита походов в Hypixel за сутки — данные игроков ему закрываются сами, владельцу тревога (почта/Discord)
+const apiKeys = createKeyStore({ dataDir: config.dataDir, onCut: (k, n) => {
+  console.warn(`[ключи API] ключу ${k.id} закрыты данные игроков: ${n} походов в Hypixel за сутки (лимит ${k.hypixelCap})`);
+  try { monitor.alert(`apikey-cut:${k.id}`, tx`Ключу API «${k.name}» закрыты данные игроков`, tx`За сутки ключ «${k.name}»${k.who ? tx` (${k.who})` : ''} заставил сайт сходить в Hypixel ${n} раз при лимите ${k.hypixelCap}. Данные игроков ему закрыты автоматически, общие данные работают. Открыть снова — /account → «Ключи API».`); } catch { /* монитор ещё не готов */ }
+} });
 const auth = createAuth(process.env, { dataDir: config.dataDir, apiKeys });
 // Поиск и нейросети: обычные адреса открытых разделов (/guides/fishing, /item/HYPERION) с готовым текстом (server/seo)
 // market — живые цены для гайда The Forge (выгодные рецепты), collections — пороги коллекций для «Requires: Mithril X»
@@ -202,7 +207,7 @@ const hypixelKey = createHypixelKey({
 mountAccountLogin(app, { auth, env: process.env, siteUrl: publicConfig(process.env).siteUrl,
   resolveUuid: async name => state.member?.uuid && String(state.player?.name || '').toLowerCase() === name.toLowerCase()
     ? { uuid: state.member.uuid, name: state.player.name } : resolveUuid(name), resolveName, getPlayer,
-  store: createAccountStore({ file: path.join(config.dataDir, 'public-accounts.json') }), settingsFile: path.join(config.dataDir, 'discord-oauth.json') });
+  store: createAccountStore({ file: path.join(config.dataDir, 'public-accounts.json') }), verifiedOf: id => discordLinks.get(id), settingsFile: path.join(config.dataDir, 'discord-oauth.json') });
 const discordLinking = mountDiscordLink(app, { env: process.env, store: discordLinks,
   live: () => { const v = botSettings.get('verify'); return { on: v.on, guildId: botGuildId() || undefined, roleId: v.role, syncNick: v.nick }; }, siteUrl: publicConfig(process.env).siteUrl, clientIp: auth.clientIp, resolveUuid, getPlayer });
 app.get(['/og.png', '/og-en.png'], (req, res) => res.set('Cache-Control', 'public, max-age=86400').type('image/png').sendFile(path.join(config.webDist, req.path.slice(1))));
@@ -310,8 +315,34 @@ const wealth = wealthViews({ prices, priceOf, itemName });
 const GUEST = { member: { guest: true, inv: {} }, analysis: {} };
 // /v1: куски разделов из разбора (как /api/part/:name), под понятными именами
 const V1_PARTS = { gear: 'gear', progress: 'extras', pets: 'petScore', map: 'map' };
+// Коннектор Claude (/mcp): вызывает те же ручки /v1 изнутри сервера одним из трёх секретов (новые на каждый запуск, нигде не хранятся):
+// admin — владелец (видит и скрытых по просьбе игроков, как на сайте), players — роль с правом «Claude: профили игроков», open — все остальные
+const MCP_KEYS = {
+  admin: [internalSecret(), { id: 'mcp-admin', name: 'Claude (владелец)', perMin: 1000, players: true, admin: true }],
+  players: [internalSecret(), { id: 'mcp-players', name: 'Claude (профили игроков)', perMin: 1000, players: true }],
+  open: [internalSecret(), { id: 'mcp-open', name: 'Claude', perMin: 1000, players: false }],
+};
+const v1Keys = { check: raw => { const k = Object.values(MCP_KEYS).find(([sec]) => sec === raw); return k ? { ok: true, key: k[1] } : apiKeys.check(raw); }, note: (id, e) => apiKeys.note(id, e), hypixel: id => apiKeys.hypixel(id) };
+const mcp = createMcp({ clientIp: req => auth.clientIp(req),
+  dataDir: config.dataDir, identity: req => auth.identity(req), origin: siteOrigin, keys: apiKeys, rights: who => auth.claudeRights(who),
+  version: () => corePkg.version || 'dev',
+  tools: {
+    site: () => publicConfig(process.env).siteUrl || 'https://sky-guide.ru',
+    catalog: () => catalogJob.get(), meta: () => catalogJob.meta(),
+    price: id => { const c = catalogJob.get(); return c ? priceCard(id, c, { info: priceInfo }) : null; },
+    v1: async (p, query = {}, o = {}) => {
+      const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString();
+      const r = await fetch(`http://127.0.0.1:${config.port}${p}${qs ? `?${qs}` : ''}`, { headers: { 'X-API-Key': (MCP_KEYS[o.access] || MCP_KEYS.open)[0], 'X-Lang': o.lang === 'en' ? 'en' : 'ru' }, signal: AbortSignal.timeout(25_000) });
+      const text = await r.text();
+      let body; try { body = JSON.parse(text); } catch { body = { error: text.slice(0, 300) }; }
+      return { status: r.status, body };
+    },
+  },
+});
+app.use(mcp.router); // до входа на сайт: у /mcp свой вход (OAuth), cookie сайта там не нужна
+auth.setMcp?.(mcp.oauth); // список подключений и «Отозвать» на /account
 app.use('/v1', createV1({
-  keys: apiKeys, clientIp: req => auth.clientIp(req), open: () => auth.publicView, openPerMin: Number(process.env.V1_PER_MIN) || 120,
+  keys: v1Keys, clientIp: req => auth.clientIp(req), open: () => auth.publicView, openPerMin: Number(process.env.V1_PER_MIN) || 120,
   catalog: {
     meta: () => catalogJob.meta(),
     item: id => { const c = catalogJob.get(); const card = catalogJob.item(id); return card ? { ...card, price: priceCard(card.id, c, { info: priceInfo }) } : null; },
@@ -777,6 +808,13 @@ const viewerOnly = req => !!req.sbUser && !req.sbUser.admin; // «Сервер»
 app.get('/api/admin/status', auth.requireServerView, (req, res) => {
   const s = { ...status.adminStatus(), perf: perf.summary() };
   if (viewerOnly(req) && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
+  // Расход по ключам API (те же счётчики, что на «Аккаунте») — только владельцу
+  if (!viewerOnly(req)) s.apiKeys = apiKeys.list().filter(k => !k.revokedAt || k.days.some(d => d.req)).map(k => ({
+    id: k.id, name: k.name, who: k.who, players: k.players, paused: k.paused, autoCut: k.autoCut, revokedAt: k.revokedAt,
+    perDay: k.perDay, hypixelCap: k.hypixelCap, lastUsedAt: k.lastUsedAt, today: k.today, days: k.days,
+    week: k.days.reduce((a, d) => ({ req: a.req + (d.req || 0), hypixel: a.hypixel + (d.hypixel || 0) }), { req: 0, hypixel: 0 }),
+    journal: apiKeys.journal(k.id).slice(0, 15),
+  }));
   res.set('Cache-Control', 'no-store').json(s);
 });
 // Посещения, ошибки, тревоги и почта — блоки на странице «Сервер»

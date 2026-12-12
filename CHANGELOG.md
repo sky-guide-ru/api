@@ -6,6 +6,20 @@
 - EN: owner-only fact edits over the catalog graph (`/api/admin/facts*`): overlay stored in `data/facts-overlay.json`, each edit has a reason, source and check date; applied immediately, full rebuild runs in the background. Needs core 0.5.50.
 - RU: редактор нод «Что делать» (`src/plan-graph.js`, `/api/admin/plan-graph*`, только владелец): слой правок владельца в `data/plan-overlay.json` поверх графа справочника (ноды — id справочника, правятся связи «открывает» и описание нод), проверка до сохранения, история и откат, ✓/✕ нод на профиле, предпросмотр маршрута. При каждой пересборке справочника api вызывает `setCatalog` в core. Нужен core с `goalTree({overlay})` (после слияния графа справочника).
 - EN: "What to do" node editor API (owner only): owner overlay stored in `data/plan-overlay.json`, validation, history and rollback, per-profile node states, route preview.
+- RU: «API и правила» (RU/EN) и описание API: ключи — только официальным продуктам и сервисам Sky Guide (в том числе доверенных разработчиков с одобрения сайта), без «выдаёт владелец» и «ключ личный»; за нарушения — «доступ может быть ограничен».
+- EN: API terms (RU/EN) and API docs: keys only for official Sky Guide products and services; dropped "issued by the owner" and "a key is personal".
+
+- RU: Коннектор Claude `/mcp` (docs/mcp.md): MCP-сервер только на чтение, вход OAuth (DCR + PKCE) для любого аккаунта сайта, 10 инструментов (справочник через `core/catalog/fact.js`, остальное — через `/v1`), профили игроков — владельцу и праву `claude.players`, «Подключения Claude» на `/account`. Ключи API: журнал последних запросов и смена лимита на `/account`. 
+- EN: Claude connector `/mcp` (docs/mcp.md): read-only MCP server, OAuth (DCR + PKCE) for any site account, 10 tools (catalog via `core/catalog/fact.js`, the rest via `/v1`), player profiles for the owner and the `claude.players` permission, "Claude connections" on `/account`. API keys: request log and limit change on `/account`. 
+
+- RU: core 0.5.51: справочник — дроп мобов Stranded только для Stranded, Kat Common → Epic у Ghoul и Tarantula и уровень Taming у Kat, Oringo только в Traveling Zoo, шанс Ender Dragon Pet по 0.28; вместе с 0.5.50 (призыв драконов, обмен Fairy Souls у Tia).
+- EN: core 0.5.51: catalog fixes (Stranded-only drops, Kat upgrades and Taming gates, Oringo during Traveling Zoo, Ender Dragon Pet odds), plus 0.5.50.
+- RU: Страницы входа и `/account` грузят свой шрифт Onest (`@fontsource/onest`, `GET /account-fonts/:file`) вместо системного: у части браузеров кириллица (ф, Д) рисовалась чужими знаками.
+- EN: Sign-in and `/account` pages load their own Onest font instead of relying on a system font.
+
+- RU: `/account`: «Аккаунты сайта» (пароль) и «Игроки через Discord» — отдельные блоки. Discord-вход с тем же ником, что у аккаунта сайта, показывается внутри его карточки, а не отдельной строкой (данные не меняются). У игроков из Discord видно имя Discord, первый и последний вход (`firstAt`/`lastAt` в `public-accounts.json`) и подтверждение на сервере Discord.
+- EN: `/account` splits password accounts from Discord sign-ins; a Discord sign-in with the same nick as a site account sits inside that account's card. Discord players show their Discord name, first/last sign-in and Discord-server verification.
+
 - RU: Роли доступа на `/account`: готовые «Друг», «Просмотр сервера», «Редактор графа» и свои (название, цвет, права). Роли получают друзья с паролем и игроки из Discord; `auth.requirePlanEditor` и поле `planEditor` в `/api/me` для редактора нод. Страница `/account` в стиле сайта.
 - EN: Access roles on `/account`: built-in Friend, Server view and Graph editor roles plus custom ones (name, colour, permissions), for password friends and Discord players; `auth.requirePlanEditor` and `planEditor` in `/api/me`. Restyled `/account`.
 

@@ -88,8 +88,11 @@ export function itemParts(it, lore, price, lang = 'ru') {
     desc ? `<p>${esc(desc)}</p>` : '',
     priceLine ? `<p>${esc(priceLine)}</p>` : '',
     loreLines.length ? `<h2>${h('Описание в игре', 'In-game description')}</h2><pre>${esc(loreLines.join('\n'))}</pre>` : '',
-    where.length ? `<h2>${h('Как получить', 'How to get')}</h2><ul>${where.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '',
+    where.length ? `<h2>${esc(h(`Как получить ${it.nameEn}`, `How to get ${it.nameEn}`))}</h2><ul>${where.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : '',
     (it.requirementsRu || []).length ? `<h2>${h('Требования', 'Requirements')}</h2><ul>${it.requirementsRu.map(r => `<li>${esc(strip(r))}</li>`).join('')}</ul>` : '',
   ].join('');
-  return { name, html, description };
+  // Факты карточки для разметки schema.org: поисковики и нейросети берут их без разбора текста
+  const facts = [[h('Редкость', 'Rarity'), it.rarityRu], [h('Тип', 'Type'), en && type ? getTranslator().tr(type) : type],
+    [h('Цена, монет', 'Price, coins'), price > 0 ? Math.round(price) : ''], ['SkyBlock ID', it.id]].filter(f => f[1]);
+  return { name, html, description, facts };
 }
