@@ -115,3 +115,31 @@ test('страница /account: владелец выдаёт роли, обы�
     assert.equal(auth.roles.has(id), false);
   } finally { srv.close(); }
 });
+
+test('страница /account: аккаунты сайта отдельно, Discord-вход того же ника — внутри его карточки, остальные — «Игроки через Discord»', async () => {
+  const dir = tmp();
+  const app = express();
+  const auth = createAuth({ PLAYER: 'OwnerCat', PUBLIC_VIEW: '0', SITE_PASSWORD: 'owner-pass' }, { dataDir: dir });
+  const store = createAccountStore({ file: path.join(dir, 'public-accounts.json') });
+  store.bind({ id: '123456789012345678', username: 'owner.discord' }, { uuid: 'a'.repeat(32), name: 'ownercat' });
+  store.bind({ id: '123456789012345679', username: 'guest.discord' }, { uuid: 'b'.repeat(32), name: 'Visitor' });
+  const listed = store.list();
+  assert.ok(listed.every(a => a.firstAt && a.lastAt && a.uuid)); // дата первого и последнего входа пишутся
+  auth.setPublicAccounts({ enabled: () => false, identity: () => null, logout() {}, loginLink: () => '', list: () => store.list().map(a => ({ ...a, verified: a.name === 'Visitor' })), setRoles: (id, r) => store.setRoles(id, r), dropRole: () => 0 });
+  app.use(auth.router);
+  const srv = app.listen(0); await new Promise(r => srv.once('listening', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const post = (url, body, cookie) => fetch(`${base}${url}`, { method: 'POST', redirect: 'manual', headers: { ...viaTunnel, 'x-forwarded-proto': 'https', 'content-type': 'application/x-www-form-urlencoded', cookie }, body: new URLSearchParams(body) });
+  const cookieOf = r => (r.headers.getSetCookie() || []).map(c => c.split(';')[0]).filter(c => c.startsWith('sb_auth=')).join('; ');
+  try {
+    const owner = cookieOf(await post('/login', { name: 'OwnerCat', password: 'owner-pass' }));
+    const html = await (await fetch(`${base}/account`, { headers: { ...viaTunnel, cookie: owner } })).text();
+    const site = html.slice(html.indexOf('Аккаунты сайта'), html.indexOf('Игроки через Discord'));
+    const discord = html.slice(html.indexOf('Игроки через Discord'), html.indexOf('<h2>Роли</h2>'));
+    assert.match(site, /owner\.discord/); // Discord-вход владельца — в его карточке
+    assert.match(site, /второй способ входа/);
+    assert.doesNotMatch(discord, /owner\.discord/); // и не отдельной строкой
+    assert.match(discord, /Visitor/); assert.match(discord, /guest\.discord/); assert.match(discord, /подтверждён на сервере Discord/);
+    assert.match(discord, /Всего: 1/);
+  } finally { srv.close(); }
+});

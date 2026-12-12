@@ -197,7 +197,7 @@ const hypixelKey = createHypixelKey({
 mountAccountLogin(app, { auth, env: process.env, siteUrl: publicConfig(process.env).siteUrl,
   resolveUuid: async name => state.member?.uuid && String(state.player?.name || '').toLowerCase() === name.toLowerCase()
     ? { uuid: state.member.uuid, name: state.player.name } : resolveUuid(name), resolveName, getPlayer,
-  store: createAccountStore({ file: path.join(config.dataDir, 'public-accounts.json') }), settingsFile: path.join(config.dataDir, 'discord-oauth.json') });
+  store: createAccountStore({ file: path.join(config.dataDir, 'public-accounts.json') }), verifiedOf: id => discordLinks.get(id), settingsFile: path.join(config.dataDir, 'discord-oauth.json') });
 const discordLinking = mountDiscordLink(app, { env: process.env, store: discordLinks,
   live: () => { const v = botSettings.get('verify'); return { on: v.on, guildId: botGuildId() || undefined, roleId: v.role, syncNick: v.nick }; }, siteUrl: publicConfig(process.env).siteUrl, clientIp: auth.clientIp, resolveUuid, getPlayer });
 app.get(['/og.png', '/og-en.png'], (req, res) => res.set('Cache-Control', 'public, max-age=86400').type('image/png').sendFile(path.join(config.webDist, req.path.slice(1))));
