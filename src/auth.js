@@ -672,15 +672,21 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
   const roleBoxes = (ids, name = 'roles') => `<div class="opts">${roleList.map(r => `<label class="opt"><input type="checkbox" name="${name}" value="${esc(r.id)}"${(ids || []).includes(r.id) ? ' checked' : ''}><span>${pill(r)}<small>${r.perms.length ? esc(r.perms.map(p => PERMS.find(x => x.id === p)?.title).filter(Boolean).join(', ')) : 'Без особых прав'}</small></span></label>`).join('')}</div>`;
   const permBoxes = ids => `<div class="opts">${PERMS.map(p => `<label class="opt"><input type="checkbox" name="perms" value="${p.id}"${(ids || []).includes(p.id) ? ' checked' : ''}><span>${esc(p.title)}<small>${esc(p.desc)}</small></span></label>`).join('')}</div>`;
 
+  // Discord-вход того, у кого уже есть аккаунт сайта (тот же ник Minecraft), — не отдельный человек: показываем внутри его карточки
+  const linkKey = n => String(n || '').toLowerCase();
+  const siteNames = new Set((users || []).map(u => linkKey(u.name)));
+  const linkedOf = u => players.filter(a => linkKey(a.name) === linkKey(u.name));
+  const discordOnly = players.filter(a => !siteNames.has(linkKey(a.name)));
+  const discordWhen = a => tx`впервые: ${a.firstAt ? when(a.firstAt) : 'до 13 дек'} · последний вход: ${when(a.lastAt)}`;
   const list = users ? tx`
-    <div><h2>Люди</h2>
-    <p>Друг входит со своим ником и паролем, который ты ему выдашь. Игроки, которые входят через Discord, появляются в списке после первого входа. Права дают роли: у человека их может быть несколько, права складываются.</p>
+    <div><h2>Аккаунты сайта</h2>
+    <p>Свои люди с ником и паролем сайта: друг входит с паролем, который ты ему выдашь. Права дают роли: у человека их может быть несколько, права складываются.</p>
     <div class="users">${users.map((u, i) => tx`
       <details class="p"><summary><img src="${head(u.name)}" alt="">
-        <div><b>${esc(u.name)}</b>${u.owner ? '' : u.hasPassword ? (u.mustChange ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '') : '<span class="chip wait">ждёт пароль</span>'}
+        <div><b>${esc(u.name)}</b>${u.owner ? '' : u.hasPassword ? (u.mustChange ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '') : '<span class="chip wait">ждёт пароль</span>'}${linkedOf(u).length ? '<span class="chip">+ вход через Discord</span>' : ''}
           <div class="pills">${u.owner ? '<span class="pill" style="--c:#ffd25a">Владелец</span>' : rolePills(u.roles)}</div></div>
         <span class="muted">вход: ${when(u.lastLoginAt)}</span></summary>
-        <div class="in">${u.owner ? '<p style="margin:12px 0 0">Владелец может всё. Свой пароль меняется в блоке «Мой пароль» ниже.</p>' : tx`
+        <div class="in">${linkedOf(u).map(a => tx`<p class="muted" style="margin:12px 0 0">Тот же человек входит и через Discord: <b>${esc(a.username)}</b> · ${discordWhen(a)}${a.verified ? ' · подтверждён на сервере Discord' : ''}. ${u.owner ? 'Это не отдельный аккаунт, а второй способ входа.' : 'При входе через Discord действуют роли ниже, в блоке «Роли при входе через Discord».'}</p>`).join('')}${u.owner ? '<p style="margin:12px 0 0">Владелец может всё. Свой пароль меняется в блоке «Мой пароль» ниже.</p>' : tx`
           <form method="post" action="/account/users/update" id="uf${i}">
             <input type="hidden" name="name" value="${esc(u.name)}"><input type="hidden" name="rolesForm" value="1">
             <label>Роли</label>${roleBoxes(u.roles)}
@@ -694,14 +700,10 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
             <button type="submit" form="uf${i}">Сохранить</button>
             <form method="post" action="/account/users/reset"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="ghost">${u.hasPassword ? 'Выдать новый пароль' : 'Выдать пароль'}</button></form>
             <form method="post" action="/account/users/delete" class="end" onsubmit="return confirm('Удалить аккаунт ${esc(u.name)}? Друг больше не сможет войти, история его чата с советчиком сотрётся.')"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="danger">Удалить</button></form>
-          </div>`}
+          </div>${linkedOf(u).map(a => tx`
+          <form method="post" action="/account/players/roles" style="margin-top:10px"><input type="hidden" name="id" value="${esc(a.discordId)}">
+            <label>Роли при входе через Discord</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit" class="ghost">Сохранить</button></div></form>`).join('')}`}
         </div></details>`).join('')}
-      ${players.map(a => tx`
-      <details class="p"><summary><img src="${head(a.name)}" alt="">
-        <div><b>${esc(a.name)}</b><span class="chip">вход через Discord</span><div class="pills">${rolePills(a.roles)}</div></div>
-        <span class="muted">${esc(a.username)}</span></summary>
-        <div class="in"><form method="post" action="/account/players/roles"><input type="hidden" name="id" value="${esc(a.discordId)}">
-          <label>Роли</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit">Сохранить</button></div></form></div></details>`).join('')}
     </div>
     <details class="p" style="margin-top:8px"><summary><span class="dot" style="--c:#62d14b">+</span><div><b>Добавить друга</b><div class="muted">Аккаунт с ником и паролем сайта</div></div><span></span></summary>
       <div class="in"><form method="post" action="/account/users">
@@ -709,7 +711,19 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
         <div style="flex:1 1 160px"><label>Профиль (необязательно)</label><input name="profile" maxlength="40" placeholder="тот, где играет"></div></div>
         <label>Роли</label>${roleBoxes(['friend'])}
         <div class="actions"><button type="submit">Создать</button></div>
-      </form></div></details></div>
+      </form></div></details>
+
+    <h2>Игроки через Discord</h2>
+    <p>Посетители сайта, которые вошли кнопкой «Войти через Discord» и подтвердили ник в Hypixel. Это обычные игроки: видят свой профиль, без особых прав, пока ты не дашь роль. Появляются здесь после первого входа на сайт; одна только проверка в канале Discord сюда не добавляет.</p>
+    ${discordOnly.length ? tx`<details class="p"${discordOnly.length <= 5 ? ' open' : ''}><summary><span class="dot" style="--c:#5865f2">●</span><div><b>Всего: ${discordOnly.length}</b><div class="muted">Ник Minecraft, имя в Discord, когда входил</div></div><span></span></summary>
+      <div class="in"><div class="users">${discordOnly.map(a => tx`
+      <details class="p"><summary><img src="${head(a.name)}" alt="">
+        <div><b>${esc(a.name)}</b><div class="muted" style="margin-top:2px">Discord: ${esc(a.username)}${a.verified ? ' · подтверждён на сервере Discord' : ''}</div><div class="pills">${rolePills(a.roles)}</div></div>
+        <span class="muted">${when(a.lastAt)}</span></summary>
+        <div class="in"><p class="muted" style="margin:12px 0 0">Вход на сайт через Discord · ${discordWhen(a)}</p>
+          <form method="post" action="/account/players/roles"><input type="hidden" name="id" value="${esc(a.discordId)}">
+          <label>Роли</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit">Сохранить</button></div></form></div></details>`).join('')}
+      </div></div></details>` : '<p class="muted">Пока никто не входил через Discord.</p>'}</div>
 
     <div><h2>Роли</h2>
     <p>Роль — название, цвет и набор прав, как на сервере Discord. Откат чужих правок, аккаунты и роли, ключи и настройки сервера остаются только у владельца.</p>
