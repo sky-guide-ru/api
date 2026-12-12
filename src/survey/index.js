@@ -127,7 +127,7 @@ function readCookie(req, name) {
  * @param {import('express').Express} app
  * @param {{ express: any, store: ReturnType<typeof createSurveyStore>, clientIp?: (req)=>string, requireAdmin: Function, goal?: number }} o
  */
-export function mountSurveyRoutes(app, { express, store, clientIp = req => req.ip, requireAdmin, goal = 100, langOf = () => 'ru' }) {
+export function mountSurveyRoutes(app, { express, store, clientIp = req => req.ip, requireAdmin, goal = 100, langOf = () => 'ru', isOn = () => true }) {
   const ipNew = new Map(); // ip → время создания новых анкет за сутки
   // Кто отвечает: вошедший — по нику (его ответы видны на любом устройстве), гость — по своей cookie
   const ridOf = req => {
@@ -138,10 +138,12 @@ export function mountSurveyRoutes(app, { express, store, clientIp = req => req.i
   };
   const state = req => ({ id: SURVEY_ID, groups: GROUPS, mine: store.mine(ridOf(req)), count: store.count(), goal, countFrom: COUNT_FROM });
 
-  app.get('/api/survey', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(state(req)); });
+  // ?brief=1 — только «идёт ли опрос» (кнопке «Опрос» на каждой странице хватает этого)
+  app.get('/api/survey', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(req.query.brief ? { id: SURVEY_ID, off: !isOn() } : { ...state(req), off: !isOn() }); });
 
   app.post('/api/survey/answer', express.json({ limit: '4kb' }), (req, res) => {
     if (req.headers['sec-fetch-site'] === 'cross-site') return res.status(403).json({ error: 'Только со страницы сайта' });
+    if (!isOn()) return res.status(403).json({ error: 'Этот опрос сейчас закрыт.', off: true });
     const a = cleanAnswer(req.body || {});
     if (a.error) return res.status(400).json({ error: a.error });
     let rid = ridOf(req);
