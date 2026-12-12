@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: Коннектор Claude `/mcp` (docs/mcp.md): MCP-сервер только на чтение, вход OAuth (DCR + PKCE) для любого аккаунта сайта, 10 инструментов (справочник через `core/catalog/fact.js`, остальное — через `/v1`), профили игроков — владельцу и праву `claude.players`, «Подключения Claude» на `/account`. Ключи API: журнал последних запросов и смена лимита на `/account`. 
+- EN: Claude connector `/mcp` (docs/mcp.md): read-only MCP server, OAuth (DCR + PKCE) for any site account, 10 tools (catalog via `core/catalog/fact.js`, the rest via `/v1`), player profiles for the owner and the `claude.players` permission, "Claude connections" on `/account`. API keys: request log and limit change on `/account`. 
+
 - RU: core 0.5.51: справочник — дроп мобов Stranded только для Stranded, Kat Common → Epic у Ghoul и Tarantula и уровень Taming у Kat, Oringo только в Traveling Zoo, шанс Ender Dragon Pet по 0.28; вместе с 0.5.50 (призыв драконов, обмен Fairy Souls у Tia).
 - EN: core 0.5.51: catalog fixes (Stranded-only drops, Kat upgrades and Taming gates, Oringo during Traveling Zoo, Ender Dragon Pet odds), plus 0.5.50.
 - RU: Страницы входа и `/account` грузят свой шрифт Onest (`@fontsource/onest`, `GET /account-fonts/:file`) вместо системного: у части браузеров кириллица (ф, Д) рисовалась чужими знаками.
