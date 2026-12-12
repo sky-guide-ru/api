@@ -272,6 +272,8 @@ geo.start();
 app.post('/api/t', express.text({ type: () => true, limit: '16kb' }), beaconHandler(monitor, { clientIp: req => auth.clientIp(req), isOwner: req => auth.isOwnerRequest(req), build: () => buildId(), country: ip => geo.country(ip) }));
 // Публичный API /v1 и страница Swagger (/api/docs) — до входа: им не нужны cookie сайта, данные игроков — только по ключу
 mountDocs(app);
+// Шрифт сайта (Onest) для серверных страниц: вход, «Аккаунт», согласие коннектора — как у web, без CDN
+app.use('/fonts/onest', express.static(path.join(path.dirname(createRequire(import.meta.url).resolve('@fontsource/onest/package.json')), 'files'), { maxAge: '30d', immutable: true, index: false }));
 const corePkg = (() => { try { return createRequire(import.meta.url)('@sky-guide/core/package.json'); } catch { return {}; } })();
 const playerView = want => (players.isOwner(want) ? Promise.resolve({ owner: true, want, ...state }) : players.get(want));
 const v1Step = s => ({ id: s.id, cat: s.cat, priority: s.priority, effort: s.effort || null, title: s.title, why: s.why || '', how: s.how || [],
@@ -798,6 +800,13 @@ const viewerOnly = req => !!req.sbUser && !req.sbUser.admin; // «Сервер»
 app.get('/api/admin/status', auth.requireServerView, (req, res) => {
   const s = { ...status.adminStatus(), perf: perf.summary() };
   if (viewerOnly(req) && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
+  // Расход по ключам API (те же счётчики, что на «Аккаунте») — только владельцу
+  if (!viewerOnly(req)) s.apiKeys = apiKeys.list().filter(k => !k.revokedAt || k.days.some(d => d.req)).map(k => ({
+    id: k.id, name: k.name, who: k.who, players: k.players, paused: k.paused, autoCut: k.autoCut, revokedAt: k.revokedAt,
+    perDay: k.perDay, hypixelCap: k.hypixelCap, lastUsedAt: k.lastUsedAt, today: k.today, days: k.days,
+    week: k.days.reduce((a, d) => ({ req: a.req + (d.req || 0), hypixel: a.hypixel + (d.hypixel || 0) }), { req: 0, hypixel: 0 }),
+    journal: apiKeys.journal(k.id).slice(0, 15),
+  }));
   res.set('Cache-Control', 'no-store').json(s);
 });
 // Посещения, ошибки, тревоги и почта — блоки на странице «Сервер»
