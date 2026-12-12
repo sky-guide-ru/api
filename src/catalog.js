@@ -86,6 +86,8 @@ export function createCatalogJob(o) {
     run, due,
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
+    /** Подменить справочник в памяти (правка фактов владельца легла сразу, до пересборки); на диск не пишется */
+    live: c => { if (c) cat = c; },
     status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history }),
     report: () => cat?.report || null,
     item: id => cat?.items?.[id] || cat?.items?.[String(id).toUpperCase()] || null,

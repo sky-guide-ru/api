@@ -8,6 +8,7 @@ import { createStatus, HYPIXEL_LIMIT } from './status.js';
 import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, resolveName, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
 import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
 import { createPlanGraph, mountPlanGraph } from './plan-graph.js';
+import { createFactsLayer, mountFactsRoutes } from './catalog-facts.js';
 import * as corePlan from '@sky-guide/core/plan/index.js';
 import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import { rankFor } from '@sky-guide/core/rank.js';
@@ -38,7 +39,7 @@ import * as moneyMod from '@sky-guide/core/analysis/money.js';
 import { getItemsResource, getCollectionsResource, getSkillsResource, getElection, getBingoResource } from '@sky-guide/core/hypixel.js';
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
-import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
+import { buildCatalog, priceCard, validateFacts, applyFacts, edgeKey } from '@sky-guide/core/catalog/index.js';
 import { itemPage, wikiUpgrades, mergeSet, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage, islandMap, islandRoute } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
@@ -698,8 +699,13 @@ app.get('/api/inventory', async (req, res) => {
 const feedback = createFeedback({ dataDir: config.dataDir });
 mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin });
 // Справочник предметов и граф (core/catalog): раз в сутки пересобирается сам, отчёт — «Владельцу» → «Справочник» (data/catalog/)
+// Правки фактов справочника владельцем (data/facts-overlay.json): сборщик применяет слой сам, после сохранения он ложится на справочник сразу
+const factsLayer = createFactsLayer({
+  file: path.join(config.dataDir, 'facts-overlay.json'), facts: { validateFacts, applyFacts, edgeKey }, getCatalog: () => catalogJob.get(),
+  onChange: e => { catalogJob.live(e); corePlan.setCatalog(e); }, rebuild: () => { catalogJob.run({ reason: 'правка фактов' }).catch(() => null); },
+});
 const catalogJob = createCatalogJob({
-  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog, onBuilt: c => corePlan.setCatalog(c), // граф плана берёт источники вещей и узлы HotM/Garden/островов из справочника
+  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: input => buildCatalog({ ...input, facts: factsLayer.ops() }), onBuilt: c => corePlan.setCatalog(c), // граф плана берёт источники вещей и узлы HotM/Garden/островов из справочника
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
 });
 mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin });
@@ -803,8 +809,9 @@ mountHypixelKey(app, {
   health: () => { const h = apiStats.snapshot().hypixel; return h.keyErrorAt > (h.keyOkAt || 0) ? { state: 'invalid', error: h.keyError } : { state: h.keyOkAt ? 'ok' : 'unknown' }; },
 });
 // Редактор нод «Что делать» (только владельцу): слой правок data/plan-overlay.json поверх графа core
-{ const c0 = catalogJob.get(); if (c0) corePlan.setCatalog(c0); }
+{ const c0 = factsLayer.effective(); if (c0) { catalogJob.live(c0); corePlan.setCatalog(c0); } }
 const planGraph = createPlanGraph({ file: path.join(config.dataDir, 'plan-overlay.json'), core: corePlan, makeCtx: advisorCtx });
+mountFactsRoutes(app, { express, requireAdmin: auth.requireAdmin, layer: factsLayer, whoami: req => req.sbUser?.name || 'владелец' });
 mountPlanGraph(app, {
   express, requireAdmin: auth.requireAdmin, requireEditor: auth.requirePlanEditor, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
 });
