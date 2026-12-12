@@ -38,8 +38,6 @@
 - `GET /api/my-items`
 - `GET /api/news`
 - `GET /api/news/latest`
-- `GET /api/packs`
-- `GET /api/packs/probe/:id`
 - `GET /api/part/:name`
 - `GET /api/player-skin/:uuid`
 - `GET /api/players/stats`
@@ -60,7 +58,6 @@
 - `POST /api/feedback`
 - `POST /api/hero-bg`
 - `POST /api/icons`
-- `POST /api/packs/reload`
 - `POST /api/refresh`
 - `POST /api/rift/marks`
 - `POST /api/t`
@@ -160,6 +157,12 @@
 - `POST /api/market/sessions`
 - `POST /api/market/settings`
 
+## /api/packs
+
+- `GET /api/packs`
+- `GET /api/packs/probe/:id`
+- `POST /api/packs/reload`
+
 ## /api/progress-survey
 
 - `GET /api/progress-survey`
@@ -245,10 +248,10 @@
 - `GET /v1/wiki`
 - `GET /v1/wiki/islands`
 - `GET /v1/wiki/islands/:id`
-- `GET /v1/wiki/maps/:id`
-- `GET /v1/wiki/maps/:id/route`
 - `GET /v1/wiki/items/:id`
 - `GET /v1/wiki/items/:id/upgrades`
+- `GET /v1/wiki/maps/:id`
+- `GET /v1/wiki/maps/:id/route`
 - `GET /v1/wiki/mobs`
 - `GET /v1/wiki/mobs/:id`
 - `GET /v1/wiki/npcs`
@@ -265,8 +268,11 @@
 - `GET /login`
 - `GET /logout`
 - `POST /account/api-keys`
+- `POST /account/api-keys/limit`
+- `POST /account/api-keys/pause`
 - `POST /account/api-keys/players`
 - `POST /account/api-keys/revoke`
+- `POST /account/claude/revoke`
 - `POST /account/logout-all`
 - `POST /account/password`
 - `POST /account/players/roles`
@@ -282,7 +288,12 @@
 
 ## Страницы и файлы
 
+- `DELETE /mcp`
 - `GET /`
+- `GET /.well-known/oauth-authorization-server`
+- `GET /.well-known/oauth-authorization-server/mcp`
+- `GET /.well-known/oauth-protected-resource`
+- `GET /.well-known/oauth-protected-resource/mcp`
 - `GET /<INDEXNOW_KEY>.txt`
 - `GET /^\/(?!api).*/`
 - `GET /^\/en$/`
@@ -309,6 +320,8 @@
 - `GET /legal`
 - `GET /llms-full.txt`
 - `GET /llms.txt`
+- `GET /mcp`
+- `GET /oauth/authorize`
 - `GET /og-en.png`
 - `GET /og.png`
 - `GET /privacy`
@@ -316,3 +329,8 @@
 - `GET /sitemap.xml`
 - `GET /terms`
 - `POST /discord/interactions`
+- `POST /mcp`
+- `POST /oauth/authorize`
+- `POST /oauth/register`
+- `POST /oauth/revoke`
+- `POST /oauth/token`

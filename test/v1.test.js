@@ -297,6 +297,18 @@ test('лимит ключа в минуту и лимит без ключа с �
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 200);
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 200);
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 429);
+  // лимит на сутки и пауза
+  const day = d.keys.create({ name: 'Бот на сутки', perDay: 1 });
+  const hd = { 'X-API-Key': day.key, 'x-test-ip': '3.3.3.3' };
+  assert.equal((await fetch(`${base}/v1/version`, { headers: hd })).status, 200);
+  const over = await fetch(`${base}/v1/version`, { headers: hd });
+  assert.equal(over.status, 429);
+  assert.equal((await over.json()).code, 'DAILY');
+  d.keys.setPaused(day.id, true);
+  const paused = await fetch(`${base}/v1/version`, { headers: hd });
+  assert.equal(paused.status, 403);
+  assert.equal((await paused.json()).code, 'PAUSED');
+  assert.ok(d.keys.journal(day.id).length >= 2, 'запросы ключа в журнале');
 }));
 
 // ---------- Готовые разборы для бота и мода ----------

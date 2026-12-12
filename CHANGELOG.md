@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: Коннектор Claude `/mcp` (docs/mcp.md): MCP-сервер только на чтение, вход OAuth (DCR + PKCE) для любого аккаунта сайта, 10 инструментов (справочник через `core/catalog/fact.js`, остальное — через `/v1`), профили игроков — владельцу и праву `claude.players`, «Подключения Claude» на `/account`. Ключи API: журнал последних запросов и смена лимита на `/account`. Pin core v0.5.50.
+- EN: Claude connector `/mcp` (docs/mcp.md): read-only MCP server, OAuth (DCR + PKCE) for any site account, 10 tools (catalog via `core/catalog/fact.js`, the rest via `/v1`), player profiles for the owner and the `claude.players` permission, "Claude connections" on `/account`. API keys: request log and limit change on `/account`. Pin core v0.5.50.
+
 - RU: Роли доступа на `/account`: готовые «Друг», «Просмотр сервера», «Редактор графа» и свои (название, цвет, права). Роли получают друзья с паролем и игроки из Discord; `auth.requirePlanEditor` и поле `planEditor` в `/api/me` для редактора нод. Страница `/account` в стиле сайта.
 - EN: Access roles on `/account`: built-in Friend, Server view and Graph editor roles plus custom ones (name, colour, permissions), for password friends and Discord players; `auth.requirePlanEditor` and `planEditor` in `/api/me`. Restyled `/account`.
 
