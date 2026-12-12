@@ -42,7 +42,7 @@ import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
 import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerRefreshDue } from '@sky-guide/core/state.js';
 import { bazaarFlips, craftFlips, cropProfits, npcPrices } from '@sky-guide/core/analysis/money.js';
 import { iconMeta, getSkin, getTexture, getRender, getAvatar } from '@sky-guide/core/icons.js';
-import { loadPacks, packs } from '@sky-guide/core/packs.js';
+import { loadPacks, packs, probePacks } from '@sky-guide/core/packs.js';
 import { syncOfficialPack } from '@sky-guide/core/pack-sync.js';
 import { rarityRu } from '@sky-guide/core/i18n/ru.js';
 import { fillPetLore } from '@sky-guide/core/lib/pet-lore.js';
@@ -1092,6 +1092,12 @@ function withObtainment(ru, obt) {
 
 let packInfo = [];
 app.get('/api/packs', (req, res) => res.json(packInfo));
+app.get('/api/packs/probe/:id', (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[A-Za-z0-9_;:\-]+$/.test(id)) return res.status(400).json({ error: 'bad id' });
+  const raw = neu.items.get(id)?.rawNbt || '';
+  res.json({ inNeu: neu.items.has(id), neuItems: neu.items.size, ...probePacks(id, (/ItemModel:"([^"]+)"/.exec(raw) || [])[1]) });
+});
 app.post('/api/packs/reload', auth.requireAdmin, (req, res) => { packInfo = loadPacks(); res.json(packInfo); });
 app.get('/api/icon/:id', (req, res) => res.json(iconMeta(req.params.id)));
 app.post('/api/icons', express.json({ limit: '200kb' }), (req, res) => {
