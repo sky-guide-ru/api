@@ -21,7 +21,7 @@ const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, o
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const lang = { lang: str('Язык ответа: ru (по умолчанию) или en', { enum: ['ru', 'en'] }) };
 const day = t => (t ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—');
-const clip = s => (s.length > MAX ? `${s.slice(0, MAX)}\n… ответ обрезан (${s.length} символов): уточни запрос` : s);
+const clip = (s, max = MAX) => (s.length > max ? `${s.slice(0, max)}\n… ответ обрезан (${s.length} символов): уточни запрос` : s);
 const json = v => JSON.stringify(v); // без отступов: меньше токенов, Claude читает и так
 
 /** Ссылка на страницу сайта для id вещи или узла справочника */
@@ -223,5 +223,31 @@ export function createTools(d) {
     },
   ];
   for (const t of tools) t.annotations = { title: t.title, ...ro };
+  // Слежение за Hypixel без ключа на сервере: облачная сессия Claude по расписанию забирает очередь и возвращает работу.
+  // Только владелец (caller.admin). d.watch: { queue(), submit(id, body), verdict(key, body) }
+  if (d.watch) {
+    const admin = c => { if (!c?.admin) { const e = new Error('Только для владельца сайта'); e.soft = true; throw e; } };
+    const soft = f => { try { return f(); } catch (e) { e.soft = true; throw e; } };
+    const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+    tools.push({
+      name: 'watch_queue', title: 'Очередь слежения за Hypixel',
+      description: 'Только владелец. Что ждёт Claude: посты Hypixel без пересказа (текст поста целиком) и правки справочника из NEU/SkyHanni/вики без вердикта (было/стало и данные Hypixel по вещи). Пустые списки — работы нет.',
+      inputSchema: { type: 'object', properties: {} },
+      annotations: { title: 'Очередь слежения за Hypixel', ...ro },
+      async run(a, c) { admin(c); return clip(json(d.watch.queue()), 60_000); },
+    }, {
+      name: 'watch_news_submit', title: 'Пересказ поста Hypixel',
+      description: 'Только владелец. Пересказ поста из watch_queue. ru и en — текст: первая строка «# Заголовок», вторая — вводная, дальше пункты «- …». Своими словами, без копирования поста, числа только из поста; термины игры по-английски. stage: live|alpha|shop|info. skyblock=false — пост не про SkyBlock (уйдёт в пропущенные). Без замечаний проверки чисел пересказ выходит на сайт сам.',
+      inputSchema: { type: 'object', properties: { id: str('id поста из очереди'), ru: str('Пересказ по-русски'), en: str('Тот же пересказ по-английски'), stage: str('live, alpha, shop или info'), skyblock: { type: 'boolean' } }, required: ['id'] },
+      annotations: { title: 'Пересказ поста Hypixel', ...write },
+      async run(a, c) { admin(c); const p = soft(() => d.watch.submit(a.id, { ru: a.ru, en: a.en, stage: a.stage, skyblock: a.skyblock !== false, by: 'claude-schedule' })); return `Принято: ${p.status}${p.warnings?.length ? `, замечания: ${p.warnings.join('; ')}` : ''}`; },
+    }, {
+      name: 'watch_change_verdict', title: 'Вердикт по правке справочника',
+      description: 'Только владелец. Вердикт по правке из watch_queue: ok — правка верна (сверено с данными Hypixel или постом Hypixel), conflict — противоречит Hypixel. why — коротко, с источником. Решение «Принять» остаётся за владельцем.',
+      inputSchema: { type: 'object', properties: { key: str('key правки из очереди'), verdict: str('ok или conflict'), why: str('Почему, с источником') }, required: ['key', 'verdict'] },
+      annotations: { title: 'Вердикт по правке справочника', ...write },
+      async run(a, c) { admin(c); soft(() => d.watch.verdict(a.key, { verdict: a.verdict, why: a.why, by: 'claude-schedule' })); return 'Принято'; },
+    });
+  }
   return tools;
 }

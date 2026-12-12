@@ -331,6 +331,12 @@ const mcp = createMcp({ clientIp: req => auth.clientIp(req),
     site: () => publicConfig(process.env).siteUrl || 'https://sky-guide.ru',
     catalog: () => catalogJob.get(), meta: () => catalogJob.meta(),
     price: id => { const c = catalogJob.get(); return c ? priceCard(id, c, { info: priceInfo }) : null; },
+    // слежение за Hypixel: очередь для Claude по расписанию (только владелец)
+    watch: {
+      queue: () => ({ ai: hypixelNewsJob.ai(), news: hypixelNewsJob.queue(), changes: catalogJob.queue() }),
+      submit: (id, b) => hypixelNewsJob.submit(id, b),
+      verdict: (key, b) => catalogJob.verdict(key, b),
+    },
     v1: async (p, query = {}, o = {}) => {
       const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString();
       const r = await fetch(`http://127.0.0.1:${config.port}${p}${qs ? `?${qs}` : ''}`, { headers: { 'X-API-Key': (MCP_KEYS[o.access] || MCP_KEYS.open)[0], 'X-Lang': o.lang === 'en' ? 'en' : 'ru' }, signal: AbortSignal.timeout(25_000) });
