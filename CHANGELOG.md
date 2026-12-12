@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: редактор нод «Что делать» (`src/plan-graph.js`, `/api/admin/plan-graph*`, только владелец): слой правок владельца в `data/plan-overlay.json` поверх графа core, проверка до сохранения, история и откат, ✓/✕ нод на профиле, предпросмотр маршрута. Нужен core с `src/plan` (v0.5.36 и новее).
+- EN: "What to do" node editor API (owner only): owner overlay stored in `data/plan-overlay.json`, validation, history and rollback, per-profile node states, route preview.
+
 - RU: «Новости Hypixel» (`src/hypixel-news.js`): раз в 3 часа сервер ищет новые посты о SkyBlock на вики, пишет черновик пересказа через Claude и хранит его в `data/hypixel-news.json`. Владелец правит и публикует на странице «Новости Hypixel» (`/api/admin/hypixel-news*`); опубликованное отдаёт `/api/news` в поле `hypixel` на языке запроса.
 - EN: "Hypixel news": the server finds new SkyBlock posts, drafts a summary and serves the ones the owner published via `/api/news` (`hypixel` field).
 
