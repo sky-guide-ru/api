@@ -100,3 +100,12 @@ test('✓/✕ на профиле: у новичка Combat 15 не выполн
   assert.deepEqual([r.states['skill:combat:15'].done, r.states['skill:combat:15'].have, r.states['skill:combat:15'].need], [false, 12, 15]);
   assert.deepEqual(r.states['floor:F0'].blockers, ['skill:combat:15']);
 });
+
+test('дерево целей отдаётся вместе с графом: корни, дети и условия на целях', () => {
+  const { g } = make();
+  const t = g.snapshot().tree;
+  assert.ok(t.roots.length > 0);
+  assert.ok(t.nodes['floor:F3'].conditions.some(c => c.id === 'catacombs:5'));
+  assert.ok(!t.nodes['catacombs:5'], 'условие не нода дерева');
+  assert.ok(g.draft([]).tree.edges.length > 0);
+});

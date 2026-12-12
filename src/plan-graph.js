@@ -45,7 +45,7 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   function snapshot() {
     const graph = core.mergeGraph(core.BASE, st.overlay);
     return {
-      rev: st.rev, base: core.BASE, overlay: st.overlay, graph, nodes: core.describeAll(), actions: [...HOWTO_ACTIONS], errors: broken || [],
+      rev: st.rev, base: core.BASE, overlay: st.overlay, graph, nodes: core.describeAll(), tree: core.goalTree(), actions: [...HOWTO_ACTIONS], errors: broken || [],
       unverified: graph.requires.filter(r => !r.checked).map(r => ({ to: r.to, note: r.note || r.src })),
     };
   }
@@ -63,7 +63,7 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   function draft(raw, by) {
     const c = check(raw, by);
     if (c.errors.length) return { ok: false, errors: c.errors };
-    try { apply(c.overlay); return { ok: true, errors: [], graph: core.mergeGraph(core.BASE, c.overlay), nodes: core.describeAll() }; } finally { apply(st.overlay); }
+    try { apply(c.overlay); return { ok: true, errors: [], graph: core.mergeGraph(core.BASE, c.overlay), nodes: core.describeAll(), tree: core.goalTree() }; } finally { apply(st.overlay); }
   }
 
   function save(raw, { by = 'владелец', note = '', rev } = {}) {
