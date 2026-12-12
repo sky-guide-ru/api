@@ -39,7 +39,7 @@ const PLAYER_ERRORS = {
  *   items: { card(id, { lvl }), obtain(id), search(q, limit) }; market: { bazaar(q), auctions(q), candles(id, o), flips(kind, q) };
  *   wiki: { item(id), upgrades(id), home(), section(id), mobs(), mob(id), npcs(), npc(id), islands(), island(id), map(id), route(id, { from, to }) } — вики (core/wiki) или null;
  *   lexicon(), news(), status(), version();
- *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
+ *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), route(v, q), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
  *   accessories(v, q), missing(v, q), networth(v, q), upgrades(v, id) — null, если у профиля нет этих данных;
  *   accessoryMechanics(v) — Powers, Tuning Points, слоты Accessory Bag и правила Accessory Power под игрока;
  *   auctions(v) — свои лоты Auction House и ставки (async);
@@ -301,6 +301,15 @@ export function createV1(d) {
     if (cat) out.steps = out.steps.filter(s => String(s.cat).toLowerCase() === cat);
     if (req.query.limit != null) out.steps = out.steps.slice(0, int(req.query.limit, 100, 1, 100));
     cache(res, 0); res.json(out);
+  }));
+
+  // Новый расчёт «Что делать»: ?focus=combat — одно направление (группа гайдов), ?style=auto|buy|farm, ?max=1..12
+  r.get('/players/:name/profiles/:profile/route', needKey, wrap(async (req, res) => {
+    const v = await view(req, res); if (!v) return;
+    const style = req.query.style ? String(req.query.style) : 'auto';
+    if (!['auto', 'buy', 'farm'].includes(style)) return fail(res, 400, 'BAD_QUERY', 'style бывает: auto, buy, farm');
+    const focus = String(req.query.focus || '').replace(/[^\w-]/g, '').slice(0, 30) || null;
+    cache(res, 0); res.json(d.route(v, { style, focus, ...(req.query.max != null ? { max: int(req.query.max, 6, 1, 12) } : {}) }));
   }));
 
   // Готовые разборы: у профиля их может не быть (Hypixel не отдал инвентарь) — тогда 404 NO_DATA

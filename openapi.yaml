@@ -1068,6 +1068,45 @@ paths:
         '429': { $ref: '#/components/responses/Rate' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/players/{name}/profiles/{profile}/route:
+    get:
+      tags: [Игроки]
+      operationId: getPlayerRoute
+      summary: Новый расчёт «Что делать» (пробный)
+      description: >-
+        Расчёт на графе справочника: направления на выбор (группы гайдов; одно за раз), шаги по выбранному направлению
+        с «зачем / откуда / как», цели «пока не по силам» с причиной и дополнительные занятия. Пробная ручка: страница сайта
+        пока показывает прежний план (`/plan`), формат ответа может меняться.
+      security: [{ ApiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Nick'
+        - $ref: '#/components/parameters/Profile'
+        - name: focus
+          in: query
+          description: Направление (id из поля directions, например combat или mining). Без него шагов нет, только выбор
+          schema: { type: string }
+        - name: style
+          in: query
+          description: Как добывать вещи. В профилях без рынка всегда farm
+          schema: { type: string, enum: [auto, buy, farm], default: auto }
+        - name: max
+          in: query
+          description: Сколько шагов отдать
+          schema: { type: integer, minimum: 1, maximum: 12 }
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Направления, шаги и занятия
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NoKey' }
+        '403': { $ref: '#/components/responses/BadKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/players/{name}/profiles/{profile}/plan:
     get:
       tags: [Игроки]
