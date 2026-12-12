@@ -33,7 +33,7 @@ export const SECTIONS = [
     { id: 'catalog.report', title: 'Смотреть отчёт сборки', desc: 'Что заполнено, чего не хватает, что изменилось' },
     { id: 'catalog.rebuild', title: 'Пересобрать сейчас', desc: 'Сборка идёт пару минут, сайт работает', needs: 'catalog.report' },
     { id: 'catalog.facts', title: 'Править факты', desc: 'Дроп, требования, источники — с причиной и ссылкой', needs: 'catalog.report' },
-    { id: 'catalog.review', title: 'Принимать правки на проверке', desc: 'Очередь из NEU, SkyHanni и вики — появится со слежением за Hypixel', needs: 'catalog.report' },
+    { id: 'catalog.review', title: 'Принимать правки на проверке', desc: 'Правки из NEU, SkyHanni и вики: принять или отклонить', needs: 'catalog.report' },
   ], owner: ['Снимать чужие правки фактов'] },
   { id: 'hypixelnews', title: 'Новости Hypixel', perms: [
     { id: 'hnews.read', title: 'Читать посты и черновики', desc: 'Посты Hypixel и пересказы до публикации' },

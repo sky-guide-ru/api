@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.58 — слежение за Hypixel: раз в 15 минут посты и данные Hypixel, пересборка справочника при обновлении Hypixel, правки из NEU/SkyHanni/вики ждут «Принять», пересказ без замечаний выходит сам; без ключа Claude очередь забирает облачная сессия через коннектор (инструменты `watch_*`, только владелец).
+- EN: core 0.5.58 — Hypixel watch: posts and Hypixel data every 15 minutes, catalog rebuild on Hypixel updates, NEU/SkyHanni/wiki edits wait for “Accept”, clean retells publish themselves; without a Claude key a scheduled cloud session takes the queue via the connector (`watch_*` tools, owner only).
+
 - RU: core 0.5.57 — у шагов-вещей пробной ручки `route` поле `obtain`: «как выполнить» по шагам (NPC, остров, ближайший варп, координаты, цена; шаги квеста Romero and Juliette из справочника).
 - EN: core 0.5.57 — item steps of the trial `route` endpoint carry `obtain`: step-by-step “how to do it” (NPC, island, nearest warp, coordinates, price; Romero and Juliette quest steps from the catalog).
 

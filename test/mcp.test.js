@@ -9,7 +9,7 @@ import path from 'node:path';
 import express from 'express';
 import { createMcp } from '../src/mcp/index.js';
 import { allowedRedirect } from '../src/mcp/oauth.js';
-import { siteLink } from '../src/mcp/tools.js';
+import { siteLink, createTools } from '../src/mcp/tools.js';
 
 const CAT = {
   version: 'test-1', builtAt: Date.UTC(2026, 11, 12, 18, 43),
@@ -263,4 +263,17 @@ test('вход и токены: лимит запросов с одного ад
     assert.ok(Number(r.headers.get('retry-after')) > 0);
     assert.equal((await fetch(`${t.base}/.well-known/oauth-authorization-server`)).status, 200, 'метаданные без лимита');
   } finally { t.close(); }
+});
+
+test('слежение за Hypixel: очередь и ответы только владельцу', async () => {
+  const got = [];
+  const tools = createTools({ site: () => 'https://x', catalog: () => null, meta: () => null, v1: async () => ({ status: 200, body: {} }),
+    watch: { queue: () => ({ news: [{ id: 'p1' }], changes: [] }), submit: (id, b) => { got.push(['s', id, b.stage]); return { status: 'published', warnings: [] }; }, verdict: (k, b) => { got.push(['v', k, b.verdict]); return {}; } } });
+  const t = n => tools.find(x => x.name === n);
+  await assert.rejects(t('watch_queue').run({}, { admin: false }), /владельца/);
+  assert.match(await t('watch_queue').run({}, { admin: true }), /p1/);
+  assert.match(await t('watch_news_submit').run({ id: 'p1', ru: '# a', stage: 'live' }, { admin: true }), /published/);
+  await t('watch_change_verdict').run({ key: 'k', verdict: 'ok' }, { admin: true });
+  assert.deepEqual(got, [['s', 'p1', 'live'], ['v', 'k', 'ok']]);
+  assert.equal(t('watch_news_submit').annotations.readOnlyHint, false);
 });
