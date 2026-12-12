@@ -131,8 +131,29 @@ export function createCatalogJob(o) {
     return review.verdicts[key];
   }
 
+  const FIELD_RU = { name: 'название', rarity: 'редкость', category: 'тип', stats: 'статы', tieredStats: 'статы по уровням', requires: 'требования', gemSlots: 'слоты камней',
+    stars: 'звёзды', abilities: 'способности', setBonus: 'бонус сета', npcSell: 'цена у NPC', museum: 'музей', obtainment: 'как получить', slayerReq: 'требование Slayer',
+    gameStage: 'этап игры', effects: 'описание' };
   const short = v => { const t = v == null ? '—' : typeof v === 'string' ? v : JSON.stringify(v); return t.length > 80 ? `${t.slice(0, 77)}…` : t; };
-  const row = (c, status) => ({ id: c.key, title: `${c.name} · ${c.field}`, text: `было ${short(c.before)} → стало ${short(c.after)}${review.verdicts[c.key]?.why ? ` · Claude: ${review.verdicts[c.key].why}` : ''}`, from: c.from, status });
+  const statName = k => k.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
+  const clean = s => String(s).replace(/§./g, '');
+  /** Разница по-человечески: «Magic Find 4 → 5», для списков строк — что убрали и что добавили */
+  function delta(a, b) {
+    const obj = v => v && typeof v === 'object' && !Array.isArray(v);
+    if (obj(a) || obj(b)) {
+      const keys = [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].filter(k => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
+      return keys.slice(0, 4).map(k => `${statName(k)} ${a?.[k] ?? '—'} → ${b?.[k] ?? '—'}`).join(', ') + (keys.length > 4 ? ` и ещё ${keys.length - 4}` : '');
+    }
+    if (Array.isArray(a) || Array.isArray(b)) {
+      const A = (a || []).map(clean), B = (b || []).map(clean);
+      const add = B.filter(x => !A.includes(x)), del = A.filter(x => !B.includes(x));
+      const q = x => `«${x.length > 60 ? `${x.slice(0, 57)}…` : x}»`;
+      return [add.length ? `добавлено: ${add.slice(0, 2).map(q).join(', ')}${add.length > 2 ? ` и ещё ${add.length - 2}` : ''}` : '',
+        del.length ? `убрано: ${del.slice(0, 2).map(q).join(', ')}${del.length > 2 ? ` и ещё ${del.length - 2}` : ''}` : ''].filter(Boolean).join('; ') || 'изменён порядок';
+    }
+    return `${short(a)} → ${short(b)}`;
+  }
+  const row = (c, status) => ({ id: c.key, title: `${c.name} · ${FIELD_RU[c.field] || c.field}`, text: `${delta(c.before, c.after)}${review.verdicts[c.key]?.why ? ` · Claude: ${review.verdicts[c.key].why}` : ''}`, from: c.from, status });
   const stateOf = c => (c.status === 'accepted' || c.status === 'rejected' ? c.status
     : review.verdicts[c.key]?.verdict === 'ok' ? 'checked' : review.verdicts[c.key]?.verdict === 'conflict' ? 'conflict' : 'unchecked');
   /** Для страницы: правки с прошлой сборки, очередь проверки */
