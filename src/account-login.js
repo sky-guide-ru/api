@@ -14,7 +14,7 @@ const cookieOf = (req, name) => String(req.headers.cookie || '').split(';').map(
 const safeNext = value => typeof value === 'string' && /^\/(?!\/)/.test(value) && !/[\\\r\n]/.test(value) && !/^\/(?:v1\/account|login|logout|account)(?:[/?#]|$)/i.test(value) ? value : '/';
 
 export function mountAccountLogin(app, { auth, env = process.env, siteUrl, resolveUuid, resolveName, getPlayer,
-  store = createAccountStore(), settingsFile = null, fetchFn = globalThis.fetch, clock = Date.now } = {}) {
+  store = createAccountStore(), verifiedOf = () => null, settingsFile = null, fetchFn = globalThis.fetch, clock = Date.now } = {}) {
   const saved = jsonStore(settingsFile, {});
   const config = () => ({ clientId: saved.get().clientId || env.DISCORD_CLIENT_ID || env.DISCORD_APP_ID || '', secret: saved.get().secret || env.DISCORD_CLIENT_SECRET || '' });
   const enabled = () => /^[0-9]{16,22}$/.test(config().clientId) && config().secret.length >= 16;
@@ -57,7 +57,8 @@ export function mountAccountLogin(app, { auth, env = process.env, siteUrl, resol
       const account = store.identity(cookieOf(req, SESSION));
       return account ? { ...account, role: 'player', profile: '', publicAccount: true } : null;
     },
-    list: () => store.list(),
+    // verified — тот же Discord подтвердил ник ещё и на сервере Discord (/discord, роль Verified)
+    list: () => store.list().map(a => ({ ...a, verified: !!verifiedOf(a.discordId) })),
     setRoles: (discordId, roles) => store.setRoles(discordId, roles),
     dropRole: id => store.dropRole(id),
     logout(req, res) { store.revoke(cookieOf(req, SESSION)); clear(req, res, SESSION); },
