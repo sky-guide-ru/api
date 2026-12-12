@@ -4,6 +4,8 @@
 
 - RU: core 0.5.51: справочник — дроп мобов Stranded только для Stranded, Kat Common → Epic у Ghoul и Tarantula и уровень Taming у Kat, Oringo только в Traveling Zoo, шанс Ender Dragon Pet по 0.28; вместе с 0.5.50 (призыв драконов, обмен Fairy Souls у Tia).
 - EN: core 0.5.51: catalog fixes (Stranded-only drops, Kat upgrades and Taming gates, Oringo during Traveling Zoo, Ender Dragon Pet odds), plus 0.5.50.
+- RU: Страницы входа и `/account` грузят свой шрифт Onest (`@fontsource/onest`, `GET /account-fonts/:file`) вместо системного: у части браузеров кириллица (ф, Д) рисовалась чужими знаками.
+- EN: Sign-in and `/account` pages load their own Onest font instead of relying on a system font.
 
 - RU: `/account`: «Аккаунты сайта» (пароль) и «Игроки через Discord» — отдельные блоки. Discord-вход с тем же ником, что у аккаунта сайта, показывается внутри его карточки, а не отдельной строкой (данные не меняются). У игроков из Discord видно имя Discord, первый и последний вход (`firstAt`/`lastAt` в `public-accounts.json`) и подтверждение на сервере Discord.
 - EN: `/account` splits password accounts from Discord sign-ins; a Discord sign-in with the same nick as a site account sits inside that account's card. Discord players show their Discord name, first/last sign-in and Discord-server verification.
