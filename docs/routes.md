@@ -75,6 +75,7 @@
 - `GET /api/admin/monitor`
 - `GET /api/admin/monitor/day/:day`
 - `GET /api/admin/status`
+- `GET /api/admin/surveys`
 - `POST /api/admin/catalog/rebuild`
 - `POST /api/admin/discord/feature/:id/channel`
 - `POST /api/admin/discord/feature/:id/roles`
@@ -95,6 +96,7 @@
 - `PUT /api/admin/discord/guild`
 - `PUT /api/admin/hypixel-key`
 - `PUT /api/admin/hypixel-news/:id`
+- `PUT /api/admin/surveys`
 
 ## /api/docs
 

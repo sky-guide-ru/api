@@ -42,7 +42,7 @@ const readCookie = (req, name) => {
  * @param {import('express').Express} app
  * @param {{ express, store, view: (want)=>Promise<any>, clientIp?, requireAdmin, langOf?, hidden?: (name)=>boolean }} o
  */
-export function mountProgressSurveyRoutes(app, { express, store, view, clientIp = req => req.ip, requireAdmin, langOf = () => 'ru', hidden = () => false }) {
+export function mountProgressSurveyRoutes(app, { express, store, view, clientIp = req => req.ip, requireAdmin, langOf = () => 'ru', hidden = () => false, isOn = () => true }) {
   const ipHits = new Map();
   // Снимок профиля по нику; профиль скрыт или не загрузился — анкета без строк по профилю (snap = null)
   const snapOf = async nick => {
@@ -54,6 +54,7 @@ export function mountProgressSurveyRoutes(app, { express, store, view, clientIp 
   app.get('/api/progress-survey', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const nick = String(req.query.nick || '').trim();
+    if (!isOn()) return res.json({ id: SURVEY_ID, done: false, off: true });
     if (doneHere(req)) return res.json({ id: SURVEY_ID, done: true });
     if (!nick) return res.json({ id: SURVEY_ID, done: false, form: null });
     if (!NICK.test(nick)) return res.status(400).json({ error: 'Такого ника не бывает в Minecraft' });
@@ -67,6 +68,7 @@ export function mountProgressSurveyRoutes(app, { express, store, view, clientIp 
 
   app.post('/api/progress-survey/submit', express.json({ limit: '32kb' }), async (req, res) => {
     if (req.headers['sec-fetch-site'] === 'cross-site') return res.status(403).json({ error: 'Только со страницы сайта' });
+    if (!isOn()) return res.status(403).json({ error: 'Этот опрос сейчас закрыт.', off: true });
     const nick = String(req.body?.nick || '').trim();
     if (!NICK.test(nick)) return res.status(400).json({ error: 'Такого ника не бывает в Minecraft' });
     if (doneHere(req) || store.has(nick)) return res.status(409).json({ error: 'Опрос уже пройден', done: true });

@@ -90,6 +90,7 @@ import { electionNow } from '@sky-guide/core/calendar/election-store.js';
 import { mountNewsRoutes } from './mount/news.js';
 import { createSurveyStore, mountSurveyRoutes } from './survey/index.js';
 import { createProgressSurveyStore, mountProgressSurveyRoutes } from './survey/progress.js';
+import { createSurveySwitches, mountSurveySwitchRoutes } from './survey/switches.js';
 import { mountPublicRoutes, renderIndexHtml, createGuestLimiter, publicConfig } from './public.js';
 import { mountLegalRoutes, hiddenPlayers } from './legal.js';
 import { createLeaderboard, createHiddenFilter, mountLeaderboardRoutes, leaderboardView } from './leaderboard.js';
@@ -746,9 +747,13 @@ const hypixelNewsJob = createHypixelNewsJob({
 });
 mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
-mountSurveyRoutes(app, { express, store: createSurveyStore(config.dataDir), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru') });
+const surveySwitches = createSurveySwitches(config.dataDir);
+const surveyStore = createSurveyStore(config.dataDir), progressSurveyStore = createProgressSurveyStore(config.dataDir);
+mountSurveyRoutes(app, { express, store: surveyStore, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru'), isOn: () => surveySwitches.on('advisor') });
 // Опрос «Этапы прогресса» (/#/progress-survey): один раз на ник и браузер, итоги — только владельцу (data/progress-survey.json)
-mountProgressSurveyRoutes(app, { express, store: createProgressSurveyStore(config.dataDir), view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name) });
+mountProgressSurveyRoutes(app, { express, store: progressSurveyStore, view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name), isOn: () => surveySwitches.on('progress') });
+// Выключатели обоих опросов («Сервер» → «Опросы»)
+mountSurveySwitchRoutes(app, { express, switches: surveySwitches, counts: { progress: () => progressSurveyStore.size(), advisor: () => surveyStore.count() }, canView: auth.requireAdmin, canManage: auth.requireAdmin });
 app.get('/api/players/stats', (req, res) => res.json(players.stats()));
 mountLeaderboardRoutes(app, { board, express, isAdmin: req => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin) });
 
