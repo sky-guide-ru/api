@@ -2,14 +2,14 @@
 import * as corePlan from '@sky-guide/core/plan/index.js';
 import { makeCtx } from '@sky-guide/core/advisor/lib/util.js';
 
-/** GET /api/plan-view?style=auto|buy|farm — маршрут игрока: шаги «сейчас», «следующие этапы», режим профиля */
+/** GET /api/plan-view?style=auto|buy|farm&focus=mining,slayers — направления на выбор, шаги по выбранным, дополнительные занятия, режим профиля */
 export function mountPlanView(app, { getView, price }) {
   app.get('/api/plan-view', async (req, res) => {
     try {
       const v = await getView(req);
       if (!v?.member) return res.status(404).json({ error: 'Нет профиля' });
       const ctx = makeCtx(v.member, v.analysis?.acc, v.analysis?.gear, price ? { price } : {});
-      res.set('Cache-Control', 'no-store').json(corePlan.planView(ctx, { style: String(req.query.style || 'auto'), max: Math.min(+req.query.max || 6, 12), legacy: v.analysis?.roadmap || [] }));
+      res.set('Cache-Control', 'no-store').json(corePlan.planView(ctx, { style: String(req.query.style || 'auto'), focus: String(req.query.focus || '').split(',').map(x => x.replace(/[^\w-]/g, '')).filter(Boolean).slice(0, 12), max: Math.min(+req.query.max || 4, 12), legacy: v.analysis?.roadmap || [] }));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
