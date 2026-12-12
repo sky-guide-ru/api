@@ -756,7 +756,7 @@ const hypixelNewsJob = createHypixelNewsJob({
   pages: () => [...GUIDE_LIST.map(g => ({ path: `guides/${g.id}`, title: `гайд ${g.title}` })),
     { path: 'wiki', title: 'вики предметов' }, { path: 'market', title: 'рынок: Bazaar и Auction House' }, { path: 'events', title: 'события и мэр' }, { path: 'money', title: 'способы заработка' }],
 });
-mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin, need });
+mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin, need, can: auth.can });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
 const surveySwitches = createSurveySwitches(config.dataDir);
 const surveyStore = createSurveyStore(config.dataDir), progressSurveyStore = createProgressSurveyStore(config.dataDir);
@@ -819,6 +819,8 @@ app.get('/api/admin/status', need('server.status', 'server.hypixel'), (req, res)
     const see = p => auth.can(req, p);
     s = see('server.status') ? { ...all } : { ok: all.ok, load: all.load, why: all.why, at: all.at, hypixel: all.hypixel };
     if (!see('server.hypixel') && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
+    // В расходе по дням рядом лежат посещения — их видно только с правом «Посещения»
+    else if (s.hypixel?.usage?.perDay && !see('server.visits')) s.hypixel = { ...s.hypixel, usage: { ...s.hypixel.usage, perDay: s.hypixel.usage.perDay.map(d => ({ day: d.day, calls: d.calls })) } };
     // Ключ Hypixel: только «работает/нет» и срок, без начала и конца ключа и откуда он взят
     if (s.api?.key) { const { masked, source, setAt, ...key } = s.api.key; s.api = { ...s.api, key }; }
     if (s.profile) s.profile = { ...s.profile, error: null };

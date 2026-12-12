@@ -132,7 +132,8 @@ export function createAuth(env = process.env, o = {}) {
   }
   // l: 1 — вход с самого ПК без пароля: в интерфейсе «Выйти» там ничего не делает, поэтому его прячем
 // x — права из ролей (для меню и страниц; настоящая проверка всё равно на сервере)
-const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(u.role !== 'admin' && roles.permsOf(u.roles).size ? { x: [...roles.permsOf(u.roles)] } : {}), ...(u.publicAccount ? { u: u.uuid, d: 1 } : {}), ...(local ? { l: 1 } : {}) }));
+const cookiePerms = u => [...roles.permsOf(u.roles)].filter(p => !u.publicAccount || DISCORD_PERMS.has(p));
+const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(u.role !== 'admin' && cookiePerms(u).length ? { x: cookiePerms(u) } : {}), ...(u.publicAccount ? { u: u.uuid, d: 1 } : {}), ...(local ? { l: 1 } : {}) }));
   function loginCookies(req, u) {
     return [cookieParts(req, COOKIE, makeToken(u)), cookieParts(req, ME_COOKIE, meValue(u), { httpOnly: false })];
   }

@@ -235,8 +235,9 @@ export function mountFeedbackRoutes(app, { express, feedback, clientIp = req => 
   // Кто прислал (аккаунт и «как связаться») — по праву feedback.contacts; почта — только владельцу
   app.get('/api/admin/feedback', need('feedback.read'), (req, res) => {
     const who = can(req, 'feedback.contacts');
-    const items = who ? feedback.list() : feedback.list().map(({ user, contact, ...f }) => f);
-    res.set('Cache-Control', 'no-store').json({ items, mail: isOwner(req) ? feedback.mailStatus() : null, types: TYPES, tag: SUBJECT_TAG });
+    const owner = isOwner(req);
+    const items = feedback.list().map(({ user, contact, mailError, mailed, ...f }) => ({ ...f, ...(who ? { user, contact } : {}), ...(owner ? { mailError, mailed } : {}) }));
+    res.set('Cache-Control', 'no-store').json({ items, mail: owner ? feedback.mailStatus() : null, types: TYPES, tag: SUBJECT_TAG });
   });
   app.get('/api/admin/feedback/:id/shot', need('feedback.read'), (req, res) => {
     const p = feedback.shotFile(req.params.id);

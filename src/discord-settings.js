@@ -243,6 +243,13 @@ export function mountBotSettings(app, o) {
   }
   // Функцию тревог меняет только владелец
   const featureGuard = (req, res, next) => (OWNER_FEATURES.has(String(req.params.id)) && !isOwner(req) ? res.status(403).json({ error: 'Тревоги о сбоях настраивает только владелец сайта' }) : next());
+  // Роль, которую бот выдаёт игрокам (после проверки в #verify), — только владелец: иначе роль с правами получил бы каждый
+  const ownerFields = (req, res, next) => {
+    if (isOwner(req)) return next();
+    const feat = FEATURES.find(f => f.id === req.params.id);
+    const keys = Object.keys(req.body?.values || {});
+    return keys.some(k => feat?.fields.find(f => f.k === k)?.type === 'role') ? res.status(403).json({ error: 'Роль, которую бот выдаёт игрокам, выбирает только владелец сайта' }) : next();
+  };
   const fail = (res, e) => res.status(400).json({ error: String(e?.message || e).slice(0, 200) });
 
   app.get('/api/admin/discord', need('discord.view'), (req, res) => page(res, req.query.fresh === '1', {}, req));
@@ -252,7 +259,7 @@ export function mountBotSettings(app, o) {
     guild.forget();
     return page(res, true);
   });
-  app.put('/api/admin/discord/feature/:id', need('discord.features'), featureGuard, json, (req, res) => {
+  app.put('/api/admin/discord/feature/:id', need('discord.features'), featureGuard, json, ownerFields, (req, res) => {
     const r = settings.set(String(req.params.id), { on: req.body?.on, values: req.body?.values });
     if (!r.ok) return fail(res, r.error);
     return page(res, false, {}, req);

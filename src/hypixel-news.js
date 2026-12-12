@@ -117,7 +117,7 @@ export function createHypixelNewsJob(o) {
   };
 }
 
-export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need = () => requireAdmin }) {
+export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need = () => requireAdmin, can = () => true }) {
   const json = express.json({ limit: '64kb' });
   const wrap = fn => async (req, res) => {
     try { res.set('Cache-Control', 'no-store').json(await fn(req)); } catch (e) { res.status(e.status || 502).json({ error: String(e?.message || e) }); }
@@ -125,8 +125,14 @@ export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need =
   app.get('/api/admin/hypixel-news', need('hnews.read'), wrap(() => job.status()));
   // «Проверить сейчас» сразу пересказывает новые посты ИИ — поэтому и право на трату ключа Claude
   app.post('/api/admin/hypixel-news/check', need('hnews.check'), wrap(async () => { await job.check(); return job.status(); }));
-  app.post('/api/admin/hypixel-news/:id/draft', need('hnews.ai'), wrap(async req => ({ post: job.adminPost(await job.draft(req.params.id)) })));
-  app.put('/api/admin/hypixel-news/:id', need('hnews.edit'), json, wrap(req => ({ post: job.adminPost(job.edit(req.params.id, req.body || {})) })));
+  // Опубликованный пересказ уже на сайте: переписать его (руками или ИИ) может только тот, кто может публиковать
+  const live = async req => {
+    if (can(req, 'hnews.publish')) return;
+    const p = (await job.status()).posts.find(x => x.id === req.params.id);
+    if (p?.status === 'published') throw Object.assign(new Error('Пост уже на сайте: править его может тот, у кого есть право публиковать'), { status: 403 });
+  };
+  app.post('/api/admin/hypixel-news/:id/draft', need('hnews.ai'), wrap(async req => { await live(req); return { post: job.adminPost(await job.draft(req.params.id)) }; }));
+  app.put('/api/admin/hypixel-news/:id', need('hnews.edit'), json, wrap(async req => { await live(req); return { post: job.adminPost(job.edit(req.params.id, req.body || {})) }; }));
   for (const [act, status] of [['publish', 'published'], ['unpublish', 'draft'], ['skip', 'skipped']])
     app.post(`/api/admin/hypixel-news/:id/${act}`, need('hnews.publish'), wrap(req => ({ post: job.adminPost(job.setStatus(req.params.id, status)) })));
 }

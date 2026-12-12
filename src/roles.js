@@ -32,7 +32,7 @@ export const SECTIONS = [
   { id: 'catalog', title: 'Справочник', perms: [
     { id: 'catalog.report', title: 'Смотреть отчёт сборки', desc: 'Что заполнено, чего не хватает, что изменилось' },
     { id: 'catalog.rebuild', title: 'Пересобрать сейчас', desc: 'Сборка идёт пару минут, сайт работает', needs: 'catalog.report' },
-    { id: 'catalog.facts', title: 'Править факты', desc: 'Дроп, требования, источники — с причиной и ссылкой' },
+    { id: 'catalog.facts', title: 'Править факты', desc: 'Дроп, требования, источники — с причиной и ссылкой', needs: 'catalog.report' },
     { id: 'catalog.review', title: 'Принимать правки на проверке', desc: 'Очередь из NEU, SkyHanni и вики — появится со слежением за Hypixel', needs: 'catalog.report' },
   ], owner: ['Снимать чужие правки фактов'] },
   { id: 'hypixelnews', title: 'Новости Hypixel', perms: [
@@ -44,10 +44,10 @@ export const SECTIONS = [
   ] },
   { id: 'discordbot', title: 'Discord-бот', perms: [
     { id: 'discord.view', title: 'Смотреть настройки бота', desc: 'Каналы, роли и команды функций бота' },
-    { id: 'discord.features', title: 'Менять каналы и роли функций', desc: 'Включать, выключать, выбирать канал и роль', needs: 'discord.view' },
+    { id: 'discord.features', title: 'Менять каналы функций', desc: 'Включать, выключать, выбирать канал и кого пинговать', needs: 'discord.view' },
     { id: 'discord.create', title: 'Создавать каналы и роли', desc: 'Бот сам создаст их на сервере Discord', needs: 'discord.view' },
     { id: 'discord.test', title: 'Пробные сообщения', desc: 'Бот пишет проверку в каналы функций', needs: 'discord.view' },
-  ], owner: ['Выбор сервера Discord, токен бота и вход через Discord', 'Тревоги о сбоях: канал и проверка'] },
+  ], owner: ['Выбор сервера Discord, токен бота и вход через Discord', 'Роль после проверки в #verify', 'Тревоги о сбоях: канал и проверка'] },
   { id: 'plan', title: '«Что делать»', perms: [
     { id: 'plan.view', title: 'Смотреть редактор нод', desc: 'Граф целей и история правок' },
     { id: 'plan.edit', title: 'Сохранять свои правки', desc: 'С причиной; в истории всегда виден автор', needs: 'plan.view' },
