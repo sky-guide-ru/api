@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.56 — расчёт «Что делать» (пробная ручка `route`): требования вещи и её ингредиентов, вещи с событий не предлагаются шагом, этап шага по справочнику.
+- EN: core 0.5.56 — plan calculation (trial `route` endpoint): item and ingredient requirements are checked, event-only items are not offered as steps, step stage comes from the catalog.
+
 - RU: core 0.5.54 и пробная ручка `/v1/players/:name/profiles/:profile/route` (в коннекторе — раздел `route`): новый расчёт «Что делать» на графе справочника, одно направление за раз. Страница сайта не меняется.
 - EN: core 0.5.54 and a trial endpoint `/v1/players/:name/profiles/:profile/route` (connector section `route`): the new graph-based plan, one direction at a time. The site page is unchanged.
 
