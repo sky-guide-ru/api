@@ -1092,7 +1092,7 @@ function withObtainment(ru, obt) {
 
 let packInfo = [];
 app.get('/api/packs', (req, res) => res.json(packInfo));
-app.get('/api/packs/probe/:id', (req, res) => {
+app.get('/api/packs/probe/:id', auth.requireAdmin, (req, res) => {
   const id = String(req.params.id);
   if (!/^[A-Za-z0-9_;:\-]+$/.test(id)) return res.status(400).json({ error: 'bad id' });
   const raw = neu.items.get(id)?.rawNbt || '';
