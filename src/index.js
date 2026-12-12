@@ -170,6 +170,9 @@ const seo = createSeo({
   news: NEWS,
   items: { all: allItems, get: id => getItemRu(id), lore: id => seoLore(id, getLoreRu(id)), loreEn: id => seoLore(id, getLoreEn(id)) },
   priceOf,
+  // мобы, NPC и острова вики — из справочника; пока он собирается, страниц нет
+  world: (c => ({ mobs: () => (c() ? mobList(c()) : []), mob: id => (c() ? mobPage(id, c()) : null), npcs: () => (c() ? npcList(c()) : []), npc: id => (c() ? npcPage(id, c()) : null),
+    islands: () => (c() ? islandList(c()) : []), island: id => (c() ? islandPage(id, c()) : null) }))(() => guideDeps.catalog),
 });
 const siteOrigin = req => originOf(publicConfig(process.env).siteUrl, req.get('host'));
 mountPublicRoutes(app, { env: process.env, seo, origin: siteOrigin, indexNowKey: INDEXNOW_KEY }); // robots.txt, sitemap.xml, llms.txt — до входа
