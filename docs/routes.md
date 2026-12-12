@@ -307,6 +307,7 @@
 - `GET /favicon.svg`
 - `GET /guides/accessories`
 - `GET /healthz`
+- `GET /account-fonts/:file` — шрифт Onest (woff2) для серверных страниц входа и /account
 - `GET /index.html`
 - `GET /legal`
 - `GET /llms-full.txt`
