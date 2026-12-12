@@ -46,8 +46,23 @@ export function createAccountStore({ file = null, clock = Date.now } = {}) {
       const existing = data.accounts[user.id];
       // Relinking must not silently switch the owner of saved data or invalidate another Discord identity.
       if ((existing && existing.uuid !== uuid) || Object.entries(data.accounts).some(([id, a]) => id !== user.id && a.uuid === uuid)) return null;
-      const account = { discordId: user.id, username: String(user.username).slice(0, 80), uuid, name: mc.name };
+      const account = { discordId: user.id, username: String(user.username).slice(0, 80), uuid, name: mc.name, ...(existing?.roles?.length ? { roles: existing.roles } : {}) };
       data.accounts[user.id] = account; db.set(data); return account;
+    },
+    /** Все, кто входил через Discord: для страницы «Аккаунт» владельца (выдача ролей) */
+    list() { return Object.values(db.get().accounts).map(a => ({ discordId: a.discordId, username: a.username, name: a.name, roles: [...(a.roles || [])] })); },
+    setRoles(discordId, roles) {
+      const data = copy(), a = data.accounts[discordId];
+      if (!a) return null;
+      a.roles = [...new Set([].concat(roles ?? []).map(String))];
+      if (!a.roles.length) delete a.roles;
+      db.set(data); return structuredClone(a);
+    },
+    dropRole(id) {
+      const data = copy(); let n = 0;
+      for (const a of Object.values(data.accounts)) if (a.roles?.includes(id)) { a.roles = a.roles.filter(x => x !== id); if (!a.roles.length) delete a.roles; n++; }
+      if (n) db.set(data);
+      return n;
     },
     session(account) {
       const token = crypto.randomBytes(32).toString('base64url'), data = copy();

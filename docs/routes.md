@@ -268,6 +268,10 @@
 - `POST /account/api-keys/revoke`
 - `POST /account/logout-all`
 - `POST /account/password`
+- `POST /account/players/roles`
+- `POST /account/roles`
+- `POST /account/roles/delete`
+- `POST /account/roles/update`
 - `POST /account/users`
 - `POST /account/users/delete`
 - `POST /account/users/reset`

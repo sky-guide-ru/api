@@ -478,8 +478,8 @@ test('роль «просмотр сервера»: видит «Сервер»,
   assert.equal(store.update('Watcher', { role: 'viewer' }).role, 'viewer');
   const auth = createAuth({ PLAYER: 'OwnerCat', PUBLIC_VIEW: '0' }, {});
   const run = (mw, req) => { let code = 200; mw(req, { status: c => { code = c; return { json: () => {} }; } }, () => {}); return code; };
-  const viewer = { sbUser: { name: 'Watcher', viewer: true, admin: false } };
-  const friend = { sbUser: { name: 'Pal', admin: false } };
+  const viewer = { sbUser: { name: 'Watcher', viewer: true, serverView: true, advisor: false, admin: false } };
+  const friend = { sbUser: { name: 'Pal', serverView: false, advisor: true, admin: false } };
   assert.equal(run(auth.requireServerView, viewer), 200);
   assert.equal(run(auth.requireServerView, friend), 403);
   assert.equal(run(auth.requireServerView, { sbGuest: true, sbUser: null }), 403);

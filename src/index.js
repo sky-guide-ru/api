@@ -763,7 +763,7 @@ app.get('/api/version', (req, res) => res.json({ build: buildId() }));
 // Лампочка нагрузки для игроков и подробная панель для владельца (#/status)
 app.get('/api/status', (req, res) => res.set('Cache-Control', 'no-store').json(status.publicStatus()));
 // Роль «просмотр сервера» видит те же цифры, но без расхода ключа Hypixel по дням и без кнопок (POST — только владельцу)
-const viewerOnly = req => !!req.sbUser?.viewer && !req.sbUser.admin;
+const viewerOnly = req => !!req.sbUser && !req.sbUser.admin; // «Сервер» пускает владельца и держателей роли с правом server.view: им без почты, Discord и расхода ключа
 app.get('/api/admin/status', auth.requireServerView, (req, res) => {
   const s = { ...status.adminStatus(), perf: perf.summary() };
   if (viewerOnly(req) && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
