@@ -78,6 +78,7 @@ import { mountCollectRoutes } from './mount/collectibles-marks.js';
 import { mountGreenhouseRoutes, greenhousePublic } from './mount/greenhouse.js';
 import { mountAccessoryRoutes, accMechanics } from './mount/accessories.js';
 import { mountHiddenRoutes } from './mount/roadmap-hidden.js';
+import { mountPlanView } from './mount/plan-view.js';
 import { mountHeroBgRoutes } from './mount/hero-bg.js';
 import { mountCartRoutes } from './mount/roadmap-cart.js';
 import { summarizeForCompare } from '@sky-guide/core/compare.js';
@@ -959,6 +960,7 @@ mountCollectRoutes(app, { getUuid: async req => (await req.sbView()).member?.uui
 mountGreenhouseRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest && !req.sbWant, clientIp: req => auth.clientIp(req), ...greenhouseDeps });
 // Скрытые шаги плана: у вошедшего владельца профиля хранятся на сервере (видны на всех его устройствах)
 mountHiddenRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
+mountPlanView(app, { getView: req => req.sbView() });
 mountHeroBgRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
 // План покупок с правками игрока: убрать шаг, добавить свою вещь (у гостя список в браузере, сервер только считает)
 mountCartRoutes(app, { getView: (req, o) => req.sbView(o), isGuest: req => !!req.sbGuest, price: buyPriceOf, name: id => itemName(id)?.replace(/§./g, '') || id,
