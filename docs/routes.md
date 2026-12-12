@@ -265,6 +265,7 @@
 ## Вход и аккаунт
 
 - `GET /account`
+- `GET /account-fonts/:file`
 - `GET /login`
 - `GET /logout`
 - `POST /account/api-keys`
