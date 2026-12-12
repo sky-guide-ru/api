@@ -3,12 +3,12 @@ import * as corePlan from '@sky-guide/core/plan/index.js';
 import { makeCtx } from '@sky-guide/core/advisor/lib/util.js';
 
 /** GET /api/plan-view?style=auto|buy|farm — маршрут игрока: шаги «сейчас», «следующие этапы», режим профиля */
-export function mountPlanView(app, { getView }) {
+export function mountPlanView(app, { getView, price }) {
   app.get('/api/plan-view', async (req, res) => {
     try {
       const v = await getView(req);
       if (!v?.member) return res.status(404).json({ error: 'Нет профиля' });
-      const ctx = makeCtx(v.member, v.analysis?.acc, v.analysis?.gear, {});
+      const ctx = makeCtx(v.member, v.analysis?.acc, v.analysis?.gear, price ? { price } : {});
       res.set('Cache-Control', 'no-store').json(corePlan.planView(ctx, { style: String(req.query.style || 'auto'), max: Math.min(+req.query.max || 6, 12), legacy: v.analysis?.roadmap || [] }));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -18,7 +18,7 @@ export function mountPlanView(app, { getView }) {
     try {
       const v = await getView(req);
       if (!v?.member) return res.status(404).json({ error: 'Нет профиля' });
-      const ctx = makeCtx(v.member, v.analysis?.acc, v.analysis?.gear, {});
+      const ctx = makeCtx(v.member, v.analysis?.acc, v.analysis?.gear, price ? { price } : {});
       res.set('Cache-Control', 'no-store').json(corePlan.branchView(ctx, String(req.params.id).replace(/[^\w-]/g, ''), { style: String(req.query.style || 'auto'), legacy: v.analysis?.roadmap || [] }));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });

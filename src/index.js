@@ -960,7 +960,7 @@ mountCollectRoutes(app, { getUuid: async req => (await req.sbView()).member?.uui
 mountGreenhouseRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest && !req.sbWant, clientIp: req => auth.clientIp(req), ...greenhouseDeps });
 // Скрытые шаги плана: у вошедшего владельца профиля хранятся на сервере (видны на всех его устройствах)
 mountHiddenRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
-mountPlanView(app, { getView: req => req.sbView() });
+mountPlanView(app, { getView: req => req.sbView(), price: id => buyPriceOf(id) || priceOf(id) || 0 });
 mountHeroBgRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
 // План покупок с правками игрока: убрать шаг, добавить свою вещь (у гостя список в браузере, сервер только считает)
 mountCartRoutes(app, { getView: (req, o) => req.sbView(o), isGuest: req => !!req.sbGuest, price: buyPriceOf, name: id => itemName(id)?.replace(/§./g, '') || id,
