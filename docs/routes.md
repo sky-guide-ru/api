@@ -300,6 +300,8 @@
 - `GET /en/discord`
 - `GET /en/guides/accessories`
 - `GET /en/legal`
+- `GET /en/llms-full.txt`
+- `GET /en/llms.txt`
 - `GET /en/privacy`
 - `GET /en/terms`
 - `GET /favicon.svg`
