@@ -38,6 +38,9 @@ import { getItemsResource, getCollectionsResource, getSkillsResource, getElectio
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
 import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
+// слежение за Hypixel (core ≥ 0.5.57): namespace-импорт, чтобы старый core не ломал запуск
+import * as catalogCore from '@sky-guide/core/catalog/index.js';
+import * as hnewsCore from '@sky-guide/core/hypixel-news/index.js';
 import { itemPage, wikiUpgrades, mergeSet, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage, islandMap, islandRoute } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
@@ -736,14 +739,29 @@ mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAd
 let planCat = null;
 function planCatalog() { let c = null; try { c = catalogJob.get(); } catch { c = null; } if (c && c !== planCat) { corePlan.setCatalog(c); planCat = c; } }
 const catalogJob = createCatalogJob({
-  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
+  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu,
+  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, holdUnreviewed: catalogCore.holdUnreviewed } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
 });
 mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin });
+// «Что затронуто» постом: словарь имён справочника строится один раз на версию справочника
+let touchIdx = { v: null, idx: null };
+const touchedOf = post => {
+  const cat = catalogJob.get();
+  if (!cat || !hnewsCore.touchedBy) return null;
+  if (touchIdx.v !== cat.version) touchIdx = { v: cat.version, idx: hnewsCore.nameIndex(cat) };
+  return hnewsCore.touchedBy(post, cat, { guides: GUIDE_LIST, idx: touchIdx.idx });
+};
+// «Сверка Claude» поста: правки справочника по вещам, которые назвал пост
+const reviewOf = post => {
+  const ids = new Set((touchedOf(post)?.have || []).map(x => x.id));
+  const w = catalogJob.watchView();
+  return ids.size && w ? w.other.filter(r => ids.has(r.id.split('|')[0])) : [];
+};
 // «Новости Hypixel»: посты о SkyBlock с вики → черновик пересказа (Claude) → публикация владельцем («Владельцу» → «Новости Hypixel»)
 let hnClient = null;
 const hypixelNewsJob = createHypixelNewsJob({
-  dataDir: config.dataDir, fetchJson: url => getJson(url, { timeout: 20_000 }),
+  dataDir: config.dataDir, fetchJson: url => getJson(url, { timeout: 20_000 }), touched: touchedOf, review: reviewOf,
   client: async () => {
     const key = (process.env.ANTHROPIC_API_KEY || '').trim();
     if (!key) return null;
@@ -753,7 +771,7 @@ const hypixelNewsJob = createHypixelNewsJob({
   pages: () => [...GUIDE_LIST.map(g => ({ path: `guides/${g.id}`, title: `гайд ${g.title}` })),
     { path: 'wiki', title: 'вики предметов' }, { path: 'market', title: 'рынок: Bazaar и Auction House' }, { path: 'events', title: 'события и мэр' }, { path: 'money', title: 'способы заработка' }],
 });
-mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin });
+mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin, decide: (rid, act) => catalogJob.decide(rid, act) });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
 const surveySwitches = createSurveySwitches(config.dataDir);
 const surveyStore = createSurveyStore(config.dataDir), progressSurveyStore = createProgressSurveyStore(config.dataDir);
@@ -1303,8 +1321,12 @@ async function main() {
   loop(async () => { await refreshEndedAuctions(); }, 60_000, 'продажи AH');
   loop(refreshMayor, 5 * 60_000, 'мэр');
   // Справочник: проверка раз в 30 минут, сборка — когда прошли сутки (первая — через 3 минуты после старта, когда NEU уже загружен)
-  // Новости Hypixel: раз в 30 минут смотрим, пора ли проверять вики (сама проверка — раз в 3 часа)
-  setTimeout(() => loop(async () => { await hypixelNewsJob.tick(); }, 30 * 60_000, 'новости Hypixel'), 5 * 60_000).unref?.();
+  // Слежение за Hypixel — один процесс раз в 15 минут: новые посты на вики (пересказ — ключом или Claude по расписанию)
+  // и данные Hypixel (lastUpdated предметов): обновились — справочник пересобирается сразу. «Что затронуто» считается по свежему справочнику.
+  setTimeout(() => loop(async () => {
+    await hypixelNewsJob.check().catch(() => null);
+    await catalogJob.checkHypixel().catch(e => console.warn('[слежение Hypixel] данные:', e.message));
+  }, 15 * 60_000, 'слежение Hypixel'), 5 * 60_000).unref?.();
   // Официальный пак Hypixel SkyBlock (иконки новых предметов): проверка выкладки раз в 6 часов, новая — скачивается сама.
   // Первая проверка через минуту после старта; PACK_SYNC=0 выключает (например, на ПК без сети).
   if (process.env.PACK_SYNC !== '0') setTimeout(() => loop(async () => {

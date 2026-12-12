@@ -18,7 +18,10 @@ const HISTORY = 30;
  *   loadWiki?: () => Promise<{ data?: object }>,
  *   build: Function, price?: Function, every?: number, clock?: () => number, log?: Function,
  *   coreVersion?: string|null,
+ *   watch?: { watchDiff: Function, holdUnreviewed: Function },
  * }} o
+ * watch (core catalog/watch.js): правки из Hypixel входят сразу, из NEU/SkyHanni/вики держатся на прошлом значении до «Принять».
+ * Решения и вердикты Claude — data/catalog/review.json.
  */
 export function createCatalogJob(o) {
   const clock = o.clock || (() => Date.now());
@@ -26,22 +29,27 @@ export function createCatalogJob(o) {
   const log = o.log || console.log;
   const dir = o.dataDir ? path.join(o.dataDir, 'catalog') : null;
   const file = n => path.join(dir, n);
-  let cat = null, history = [], running = null, lastError = null, lastTry = 0;
+  let cat = null, history = [], running = null, lastError = null, lastTry = 0, hyCheckedAt = 0;
+  // review: { decisions: {key: 'accepted'|'rejected'}, verdicts: {key: {verdict:'ok'|'conflict', why, by, at}}, watch: {at, hypixel, other} }
+  let review = { decisions: {}, verdicts: {}, watch: null };
 
   const readGz = n => { try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(file(n))).toString('utf8')); } catch { return null; } };
   const writeAtomic = (n, buf) => { fs.writeFileSync(file(n) + '.tmp', buf); fs.renameSync(file(n) + '.tmp', file(n)); };
   if (dir) {
     cat = readGz('catalog.json.gz');
     try { history = JSON.parse(fs.readFileSync(file('history.json'), 'utf8')); } catch { history = []; }
+    try { review = { decisions: {}, verdicts: {}, watch: null, ...JSON.parse(fs.readFileSync(file('review.json'), 'utf8')) }; } catch { /* нет файла */ }
   }
+  const saveReview = () => { if (dir) { fs.mkdirSync(dir, { recursive: true }); writeAtomic('review.json', JSON.stringify(review)); } };
+  const saveCat = () => { if (dir && cat) writeAtomic('catalog.json.gz', zlib.gzipSync(JSON.stringify(cat))); };
 
-  async function run({ reason = 'расписание' } = {}) {
+  async function run({ reason = 'расписание', items: pre = null } = {}) {
     if (running) return running;
     lastTry = clock();
     running = (async () => {
       const t0 = clock();
       try {
-        const [items, skills, collections, election, bingo] = await Promise.all([o.fetch.items(), o.fetch.skills(), o.fetch.collections(), o.fetch.election().catch(() => null), o.fetch.bingo().catch(() => null)]);
+        const [items, skills, collections, election, bingo] = await Promise.all([pre || o.fetch.items(), o.fetch.skills(), o.fetch.collections(), o.fetch.election().catch(() => null), o.fetch.bingo().catch(() => null)]);
         if (!items?.items?.length) throw new Error('Hypixel не отдал список предметов');
         const neu = o.neu();
         if (!neu?.items?.size) throw new Error('база NEU ещё не загружена');
@@ -55,6 +63,13 @@ export function createCatalogJob(o) {
         });
         // версия core, которой собран справочник: после обновления core сборка повторяется сразу, а не через сутки
         if (o.coreVersion) next.core = o.coreVersion;
+        // правки не из Hypixel ждут проверки: до «Принять» в справочнике прошлое значение
+        if (o.watch && cat) {
+          const d = o.watch.watchDiff(cat, next);
+          const other = o.watch.holdUnreviewed(next, cat, d.other, review.decisions);
+          review.watch = { at: clock(), from: cat.version, hypixel: d.hypixel, other };
+          saveReview();
+        }
         if (dir) {
           fs.mkdirSync(dir, { recursive: true });
           if (cat) writeAtomic('catalog-prev.json.gz', zlib.gzipSync(JSON.stringify(cat)));
@@ -81,11 +96,62 @@ export function createCatalogJob(o) {
   /** Пора ли пересобрать: нет справочника, он старше суток или собран другой версией core (повтор после ошибки — не чаще раза в час) */
   const due = () => !running && (!cat || clock() - cat.builtAt >= every || oldCore()) && clock() - lastTry >= (lastError ? 3600_000 : 0);
 
+  /** Hypixel обновил свои данные (lastUpdated предметов) → пересборка сразу, не дожидаясь суток */
+  async function checkHypixel() {
+    if (running) return null;
+    const items = await o.fetch.items();
+    hyCheckedAt = clock();
+    if (items?.lastUpdated && cat && cat.inputs?.hypixel !== items.lastUpdated) return run({ reason: 'обновление Hypixel', items });
+    return null;
+  }
+
+  /** Решение по правке: принять (значение входит сразу) или отклонить (остаётся прошлое) */
+  function decide(key, act) {
+    const ch = review.watch?.other?.find(c => c.key === key);
+    if (!ch) throw Object.assign(new Error('Правка не найдена'), { status: 404 });
+    if (!['accept', 'reject'].includes(act)) throw Object.assign(new Error('Нет такого действия'), { status: 400 });
+    ch.status = review.decisions[key] = act === 'accept' ? 'accepted' : 'rejected';
+    ch.decidedAt = clock();
+    if (act === 'accept' && cat?.items?.[ch.id]) {
+      const c = cat.items[ch.id];
+      if (ch.after == null) delete c[ch.field]; else c[ch.field] = ch.after;
+      if (c.from) c.from[ch.field] = ch.from;
+      saveCat();
+    }
+    saveReview();
+    return ch;
+  }
+
+  /** Вердикт Claude по правке (ключ сервера или облачная сессия по расписанию) */
+  function verdict(key, { verdict: v, why = '', by = 'claude' } = {}) {
+    if (!['ok', 'conflict'].includes(v)) throw Object.assign(new Error('verdict: ok или conflict'), { status: 400 });
+    if (!review.watch?.other?.some(c => c.key === key)) throw Object.assign(new Error('Правка не найдена'), { status: 404 });
+    review.verdicts[key] = { verdict: v, why: String(why).slice(0, 400), by: String(by).slice(0, 40), at: clock() };
+    saveReview();
+    return review.verdicts[key];
+  }
+
+  const short = v => { const t = v == null ? '—' : typeof v === 'string' ? v : JSON.stringify(v); return t.length > 80 ? `${t.slice(0, 77)}…` : t; };
+  const row = (c, status) => ({ id: c.key, title: `${c.name} · ${c.field}`, text: `было ${short(c.before)} → стало ${short(c.after)}${review.verdicts[c.key]?.why ? ` · Claude: ${review.verdicts[c.key].why}` : ''}`, from: c.from, status });
+  const stateOf = c => (c.status === 'accepted' || c.status === 'rejected' ? c.status
+    : review.verdicts[c.key]?.verdict === 'ok' ? 'checked' : review.verdicts[c.key]?.verdict === 'conflict' ? 'conflict' : 'unchecked');
+  /** Для страницы: правки с прошлой сборки, очередь проверки */
+  function watchView() {
+    const w = review.watch;
+    if (!w) return null;
+    const other = w.other.map(c => row(c, stateOf(c)));
+    return { at: w.at, from: w.from, hypixel: w.hypixel.map(c => row(c, 'applied')), other, pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length };
+  }
+  /** Очередь для Claude: правки без вердикта и решения */
+  const queue = () => (review.watch?.other || []).filter(c => !c.status || c.status === 'wait').filter(c => !review.verdicts[c.key])
+    .map(c => ({ key: c.key, id: c.id, name: c.name, field: c.field, from: c.from, before: c.before, after: c.after, hypixel: cat?.items?.[c.id]?.from ? Object.fromEntries(Object.entries(cat.items[c.id]).filter(([f]) => cat.items[c.id].from?.[f] === 'hypixel')) : null }));
+
   return {
-    run, due,
+    run, due, checkHypixel, decide, verdict, queue, watchView,
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
-    status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history }),
+    status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history,
+      hypixel: { updatedAt: cat?.inputs?.hypixel || null, checkedAt: hyCheckedAt || null }, watch: watchView() }),
     report: () => cat?.report || null,
     item: id => cat?.items?.[id] || cat?.items?.[String(id).toUpperCase()] || null,
     meta: () => (cat ? { version: cat.version, builtAt: cat.builtAt, core: cat.core || null, schema: cat.schema, attribution: cat.attribution, inputs: cat.inputs, totals: cat.report?.totals || null } : null),
@@ -93,12 +159,16 @@ export function createCatalogJob(o) {
 }
 
 /** Страница «Владельцу» → «Справочник»: отчёт и кнопка «Пересобрать сейчас» */
-export function mountCatalogRoutes(app, { job, requireAdmin }) {
+export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requireAdmin }) {
   app.get('/api/admin/catalog', requireAdmin, (req, res) => {
     res.set('Cache-Control', 'no-store').json({ ...job.status(), report: job.report() });
   });
   app.post('/api/admin/catalog/rebuild', requireAdmin, (req, res) => {
     job.run({ reason: 'вручную' }).catch(() => null);
     res.status(202).json({ ok: true, running: true });
+  });
+  // Правки из NEU/SkyHanni/вики: «Принять» / «Отклонить» (право catalog.review; пока прав нет — только владелец)
+  app.post('/api/admin/catalog/review/:key/:act', need('catalog.review'), (req, res) => {
+    try { res.json({ change: job.decide(req.params.key, req.params.act), watch: job.watchView() }); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });
 }

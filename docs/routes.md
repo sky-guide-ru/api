@@ -70,6 +70,7 @@
 - `GET /api/admin/feedback/:id/shot`
 - `GET /api/admin/hypixel-key`
 - `GET /api/admin/hypixel-news`
+- `GET /api/admin/hypixel-news/queue`
 - `GET /api/admin/leaderboard/removed`
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
@@ -77,6 +78,7 @@
 - `GET /api/admin/status`
 - `GET /api/admin/surveys`
 - `POST /api/admin/catalog/rebuild`
+- `POST /api/admin/catalog/review/:key/:act`
 - `POST /api/admin/discord/feature/:id/channel`
 - `POST /api/admin/discord/feature/:id/roles`
 - `POST /api/admin/discord/test`
@@ -86,7 +88,9 @@
 - `POST /api/admin/feedback/:id/status`
 - `POST /api/admin/hypixel-news/:id/draft`
 - `POST /api/admin/hypixel-news/:id/publish`
+- `POST /api/admin/hypixel-news/:id/review/:rid/:act`
 - `POST /api/admin/hypixel-news/:id/skip`
+- `POST /api/admin/hypixel-news/:id/submit`
 - `POST /api/admin/hypixel-news/:id/unpublish`
 - `POST /api/admin/hypixel-news/check`
 - `POST /api/admin/monitor/resolve`
@@ -96,6 +100,7 @@
 - `PUT /api/admin/discord/guild`
 - `PUT /api/admin/hypixel-key`
 - `PUT /api/admin/hypixel-news/:id`
+- `PUT /api/admin/hypixel-news/ai`
 - `PUT /api/admin/surveys`
 
 ## /api/docs
