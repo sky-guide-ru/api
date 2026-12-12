@@ -20,7 +20,7 @@ const rpcError = (id, code, message, data) => ({ jsonrpc: '2.0', id: id ?? null,
  *   tools: object (зависимости createTools), version: () => string, clock?: () => number, log?: Function }} o
  */
 export function createMcp(o) {
-  const oauth = createOAuth({ dataDir: o.dataDir, identity: o.identity, origin: o.origin, rights: o.rights, clock: o.clock, log: o.log });
+  const oauth = createOAuth({ clientIp: o.clientIp, perMin: o.oauthPerMin, dataDir: o.dataDir, identity: o.identity, origin: o.origin, rights: o.rights, clock: o.clock, log: o.log });
   const lim = { admin: 240, user: 60, ...o.perMin };
   const tools = createTools(o.tools);
   const byName = new Map(tools.map(t => [t.name, t]));

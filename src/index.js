@@ -318,7 +318,7 @@ const MCP_KEYS = {
   open: [internalSecret(), { id: 'mcp-open', name: 'Claude', perMin: 1000, players: false }],
 };
 const v1Keys = { check: raw => { const k = Object.values(MCP_KEYS).find(([sec]) => sec === raw); return k ? { ok: true, key: k[1] } : apiKeys.check(raw); }, note: (id, e) => apiKeys.note(id, e), hypixel: id => apiKeys.hypixel(id) };
-const mcp = createMcp({
+const mcp = createMcp({ clientIp: req => auth.clientIp(req),
   dataDir: config.dataDir, identity: req => auth.identity(req), origin: siteOrigin, keys: apiKeys, rights: who => auth.claudeRights(who),
   version: () => corePkg.version || 'dev',
   tools: {

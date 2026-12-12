@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { apiRateLimit } from '../lib/guard.js';
 
 const HOUR = 3600_000;
 const ACCESS_TTL = HOUR;
@@ -92,11 +93,13 @@ export function createOAuth(o) {
 <style>body{margin:0;background:#0b0b0c;color:#eee;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:440px;margin:24px;padding:28px;border:1px solid #3a3220;border-radius:16px;background:#141310}h1{font-size:22px;margin:0 0 12px;color:#f1c75b}ul{padding-left:20px;color:#cfcfcf}.muted{color:#9a9a9a;font-size:14px}.row{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}button{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid #f1c75b;cursor:pointer}.ok{background:#f1c75b;color:#141310;font-weight:600}.no{background:transparent;color:#eee;border-color:#555}code{color:#f1c75b}</style></head><body><main>${body}</main></body></html>`;
 
   const r = express.Router();
+  // вход и выдача токенов: не больше perMin (60) запросов в минуту с адреса
+  const limit = apiRateLimit({ clientIp: o.clientIp || (req => req.ip || ''), max: o.perMin || 60 });
   r.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'], (req, res) => res.set('Access-Control-Allow-Origin', '*').json(metaResource(req)));
   r.get(['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/mcp'], (req, res) => res.set('Access-Control-Allow-Origin', '*').json(metaServer(req)));
 
   // Регистрация клиента (RFC 7591): только адреса возврата Claude, публичный клиент с PKCE
-  r.post('/oauth/register', express.json({ limit: '16kb' }), (req, res) => {
+  r.post('/oauth/register', limit, express.json({ limit: '16kb' }), (req, res) => {
     const b = req.body || {};
     const uris = Array.isArray(b.redirect_uris) ? b.redirect_uris.map(String).slice(0, 5) : [];
     if (!uris.length || !uris.every(allowedRedirect)) return res.status(400).json({ error: 'invalid_redirect_uri', error_description: 'Подключать Sky Guide можно только из Claude' });
@@ -119,7 +122,7 @@ export function createOAuth(o) {
   const back = (res, ru, params) => { const u = new URL(ru); for (const [k, v] of Object.entries(params)) if (v != null && v !== '') u.searchParams.set(k, v); res.redirect(302, u.href); };
   const FIELDS = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
 
-  r.get('/oauth/authorize', (req, res) => {
+  r.get('/oauth/authorize', limit, (req, res) => {
     res.set('Cache-Control', 'no-store');
     const q = req.query;
     const chk = checkAuthorize(q);
@@ -141,7 +144,7 @@ export function createOAuth(o) {
 <div class="row"><button class="ok" type="submit" name="decision" value="allow">Разрешить</button><button class="no" type="submit" name="decision" value="deny">Отмена</button></div></form>`));
   });
 
-  r.post('/oauth/authorize', express.urlencoded({ extended: false, limit: '8kb' }), (req, res) => {
+  r.post('/oauth/authorize', limit, express.urlencoded({ extended: false, limit: '8kb' }), (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (req.headers['sec-fetch-site'] === 'cross-site') return res.status(403).type('text').send('Запрос с чужого сайта');
     const b = req.body || {};
@@ -159,7 +162,7 @@ export function createOAuth(o) {
     back(res, chk.ru, { code, state: b.state, iss: o.origin(req) });
   });
 
-  r.post('/oauth/token', express.urlencoded({ extended: false, limit: '8kb' }), express.json({ limit: '8kb' }), (req, res) => {
+  r.post('/oauth/token', limit, express.urlencoded({ extended: false, limit: '8kb' }), express.json({ limit: '8kb' }), (req, res) => {
     const b = req.body || {};
     if (b.grant_type === 'authorization_code') {
       const k = sha(String(b.code || ''));
@@ -185,7 +188,7 @@ export function createOAuth(o) {
   });
 
   // RFC 7009: Claude может сам отозвать токен при удалении коннектора
-  r.post('/oauth/revoke', express.urlencoded({ extended: false, limit: '8kb' }), (req, res) => {
+  r.post('/oauth/revoke', limit, express.urlencoded({ extended: false, limit: '8kb' }), (req, res) => {
     const h = sha(String(req.body?.token || ''));
     const g = Object.values(db.grants).find(x => x.refreshHash === h || x.accessHash === h);
     if (g && !g.revokedAt) { g.revokedAt = clock(); save(); log(`[mcp] подключение ${g.id} отозвано из Claude`); }

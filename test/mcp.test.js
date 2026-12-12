@@ -23,13 +23,13 @@ const CAT = {
 const OWNER = { name: 'Owner', owner: true, admin: true };
 
 const RIGHTS = { Owner: { admin: true, players: true }, Helper: { admin: false, players: true }, Friend: { admin: false, players: false } };
-async function setup({ me = OWNER, keys = null } = {}) {
+async function setup({ me = OWNER, keys = null, oauthPerMin } = {}) {
   const rights = { ...RIGHTS };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-mcp-'));
   const calls = [];
   let who = me;
   const mcp = createMcp({
-    dataDir: dir, identity: () => who, origin: () => 'https://sky-guide.test', keys, rights: by => rights[by.name] || null, version: () => '0.0.0', log: () => {},
+    oauthPerMin, dataDir: dir, identity: () => who, origin: () => 'https://sky-guide.test', keys, rights: by => rights[by.name] || null, version: () => '0.0.0', log: () => {},
     tools: {
       site: () => 'https://sky-guide.test', catalog: () => CAT, meta: () => ({ version: CAT.version, builtAt: CAT.builtAt }), price: id => ({ id, npc: 10 }),
       v1: async (p, q, o) => {
@@ -251,4 +251,16 @@ test('ссылки на страницы сайта', () => {
   assert.equal(siteLink('https://s', 'HYPERION'), 'https://s/item/HYPERION');
   assert.equal(siteLink('https://s', 'mob:ZEALOT_MONSTER'), 'https://s/#/wiki/mob/ZEALOT_MONSTER');
   assert.equal(siteLink('https://s', 'island:the_end'), 'https://s/#/wiki/island/the_end');
+});
+
+test('вход и токены: лимит запросов с одного адреса', async () => {
+  const t = await setup({ oauthPerMin: 3 });
+  try {
+    const reg = () => fetch(`${t.base}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=nope' });
+    for (let i = 0; i < 3; i++) assert.equal((await reg()).status, 400);
+    const r = await reg();
+    assert.equal(r.status, 429);
+    assert.ok(Number(r.headers.get('retry-after')) > 0);
+    assert.equal((await fetch(`${t.base}/.well-known/oauth-authorization-server`)).status, 200, 'метаданные без лимита');
+  } finally { t.close(); }
 });
