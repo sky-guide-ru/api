@@ -64,7 +64,8 @@ export function createCatalogJob(o) {
         // версия core, которой собран справочник: после обновления core сборка повторяется сразу, а не через сутки
         if (o.coreVersion) next.core = o.coreVersion;
         // правки не из Hypixel ждут проверки: до «Принять» в справочнике прошлое значение
-        if (o.watch && cat) {
+        // сборка новой версией core — правки из кода core, их уже проверили в PR: не держим
+        if (o.watch && cat && !(o.coreVersion && cat.core !== o.coreVersion)) {
           const d = o.watch.watchDiff(cat, next);
           const other = o.watch.holdUnreviewed(next, cat, d.other, review.decisions);
           review.watch = { at: clock(), from: cat.version, hypixel: d.hypixel, other };

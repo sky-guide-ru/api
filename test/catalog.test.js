@@ -161,3 +161,14 @@ test('слежение: правка из NEU держится до «Приня
   assert.equal(job.status().watch.pending, 0);
   assert.throws(() => job.decide('nope', 'accept'), /не найдена/);
 });
+
+test('слежение: сборка новой версией core правки не держит', async () => {
+  let hy = hyItems;
+  const fetch = { ...fetchOk, items: async () => hy };
+  const { job, dir } = makeJob({ watch: fakeWatch, coreVersion: '1', fetch });
+  await job.run();
+  hy = { lastUpdated: 2, items: hyItems.items.map(i => (i.id === 'HYPERION' ? { ...i, name: 'Hyperion X' } : i)) };
+  const next = createCatalogJob({ dataDir: dir, fetch, neu: () => neu, loadSkyhanni: async () => ({ constants: {}, islandGraphs: {} }), build: buildCatalog, log: () => {}, watch: fakeWatch, coreVersion: '2' });
+  await next.run({ reason: 'новая версия core' });
+  assert.equal(next.item('HYPERION').name, 'Hyperion X');
+});
