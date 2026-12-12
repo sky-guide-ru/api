@@ -12,4 +12,14 @@ export function mountPlanView(app, { getView }) {
       res.set('Cache-Control', 'no-store').json(corePlan.planView(ctx, { style: String(req.query.style || 'auto'), max: Math.min(+req.query.max || 6, 12), legacy: v.analysis?.roadmap || [] }));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+
+  /** GET /api/plan-view/branch/:id?style= — срез маршрута по одной ветке (для блока «Что делать» в гайде) */
+  app.get('/api/plan-view/branch/:id', async (req, res) => {
+    try {
+      const v = await getView(req);
+      if (!v?.member) return res.status(404).json({ error: 'Нет профиля' });
+      const ctx = makeCtx(v.member, v.analysis?.acc, v.analysis?.gear, {});
+      res.set('Cache-Control', 'no-store').json(corePlan.branchView(ctx, String(req.params.id).replace(/[^\w-]/g, ''), { style: String(req.query.style || 'auto'), legacy: v.analysis?.roadmap || [] }));
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
 }
