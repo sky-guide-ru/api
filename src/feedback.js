@@ -3,6 +3,7 @@
 // (SMTP_USER / SMTP_PASS, адрес — MAIL_TO), уходит письмом владельцу. Тема письма всегда начинается с
 // «[Sky Guide] Отзыв» (раньше «[SkyBlock отзыв]») — по этой метке Claude находит письма в Gmail и разбирает их.
 // Адрес почты владельца живёт только в .env: в ответах API и на страницах его нет.
+import { createRateLimiter } from './lib/guard.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -239,7 +240,10 @@ export function mountFeedbackRoutes(app, { express, feedback, clientIp = req => 
     const items = feedback.list().map(({ user, contact, mailError, mailed, ...f }) => ({ ...f, ...(who ? { user, contact } : {}), ...(owner ? { mailError, mailed } : {}) }));
     res.set('Cache-Control', 'no-store').json({ items, mail: owner ? feedback.mailStatus() : null, types: TYPES, tag: SUBJECT_TAG });
   });
-  app.get('/api/admin/feedback/:id/shot', need('feedback.read'), (req, res) => {
+  // Скриншоты читаются с диска: не больше 120 в минуту с одного адреса
+  const shots = createRateLimiter({ max: 120, windowMs: 60_000 });
+  const shotLimit = (req, res, next) => { const wait = shots.hit(clientIp(req)); if (!wait) return next(); res.set('Retry-After', String(wait)); return res.status(429).json({ error: 'Слишком часто, подожди немного' }); };
+  app.get('/api/admin/feedback/:id/shot', shotLimit, need('feedback.read'), (req, res) => {
     const p = feedback.shotFile(req.params.id);
     if (!p || !fs.existsSync(p)) return res.status(404).end();
     res.set('Cache-Control', 'private, max-age=3600').sendFile(p);
