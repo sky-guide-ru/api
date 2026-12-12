@@ -730,7 +730,10 @@ app.get('/api/inventory', async (req, res) => {
 
 // «Сообщить об ошибке»: отправить может любой посетитель (и гость), список отзывов — только владельцу
 const feedback = createFeedback({ dataDir: config.dataDir });
-mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin });
+// Права ролей: need('право') — владелец или роль с этим правом; isOwner — то, что ролью не выдаётся
+const need = (...ps) => auth.requirePerm(...ps);
+const isOwnerReq = req => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin);
+mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, need, can: auth.can, isOwner: isOwnerReq });
 // Справочник предметов и граф (core/catalog): раз в сутки пересобирается сам, отчёт — «Владельцу» → «Справочник» (data/catalog/)
 // граф плана берёт источники вещей и узлы из справочника: подхватываем каждую новую сборку
 let planCat = null;
@@ -739,7 +742,7 @@ const catalogJob = createCatalogJob({
   dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
 });
-mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin });
+mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need });
 // «Новости Hypixel»: посты о SkyBlock с вики → черновик пересказа (Claude) → публикация владельцем («Владельцу» → «Новости Hypixel»)
 let hnClient = null;
 const hypixelNewsJob = createHypixelNewsJob({
@@ -753,17 +756,17 @@ const hypixelNewsJob = createHypixelNewsJob({
   pages: () => [...GUIDE_LIST.map(g => ({ path: `guides/${g.id}`, title: `гайд ${g.title}` })),
     { path: 'wiki', title: 'вики предметов' }, { path: 'market', title: 'рынок: Bazaar и Auction House' }, { path: 'events', title: 'события и мэр' }, { path: 'money', title: 'способы заработка' }],
 });
-mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin });
+mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin, need, can: auth.can });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
 const surveySwitches = createSurveySwitches(config.dataDir);
 const surveyStore = createSurveyStore(config.dataDir), progressSurveyStore = createProgressSurveyStore(config.dataDir);
-mountSurveyRoutes(app, { express, store: surveyStore, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru'), isOn: () => surveySwitches.on('advisor') });
+mountSurveyRoutes(app, { express, store: surveyStore, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, need, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru'), isOn: () => surveySwitches.on('advisor') });
 // Опрос «Этапы прогресса» (/#/progress-survey): один раз на ник и браузер, итоги — только владельцу (data/progress-survey.json)
-mountProgressSurveyRoutes(app, { express, store: progressSurveyStore, view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name), isOn: () => surveySwitches.on('progress') });
+mountProgressSurveyRoutes(app, { express, store: progressSurveyStore, view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, need, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name), isOn: () => surveySwitches.on('progress') });
 // Выключатели обоих опросов («Сервер» → «Опросы»)
-mountSurveySwitchRoutes(app, { express, switches: surveySwitches, counts: { progress: () => progressSurveyStore.size(), advisor: () => surveyStore.count() }, canView: auth.requireAdmin, canManage: auth.requireAdmin });
+mountSurveySwitchRoutes(app, { express, switches: surveySwitches, counts: { progress: () => progressSurveyStore.size(), advisor: () => surveyStore.count() }, canView: need('surveys.results'), canManage: need('surveys.toggle') });
 app.get('/api/players/stats', (req, res) => res.json(players.stats()));
-mountLeaderboardRoutes(app, { board, express, isAdmin: req => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin) });
+mountLeaderboardRoutes(app, { board, express, isAdmin: req => auth.can(req, 'leaderboard.hide') });
 
 // Сравнение профилей: /api/compare?p=Steve/Apple&p=Alex/Banana (до 4 игроков). Пустой профиль — тот, где игрок играет
 app.get('/api/compare', async (req, res) => {
@@ -806,13 +809,24 @@ function buildId() {
 app.get('/api/version', (req, res) => res.json({ build: buildId() }));
 // Лампочка нагрузки для игроков и подробная панель для владельца (#/status)
 app.get('/api/status', (req, res) => res.set('Cache-Control', 'no-store').json(status.publicStatus()));
-// Роль «просмотр сервера» видит те же цифры, но без расхода ключа Hypixel по дням и без кнопок (POST — только владельцу)
-const viewerOnly = req => !!req.sbUser && !req.sbUser.admin; // «Сервер» пускает владельца и держателей роли с правом server.view: им без почты, Discord и расхода ключа
-app.get('/api/admin/status', auth.requireServerView, (req, res) => {
-  const s = { ...status.adminStatus(), perf: perf.summary() };
-  if (viewerOnly(req) && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
+// «Сервер» по правам ролей: server.status — состояние сайта, server.hypixel — расход ключа Hypixel по дням,
+// server.visits — посещения, server.errors — ошибки. Почта, тревоги, ключи API и сам ключ Hypixel — только владельцу
+const notOwner = req => !isOwnerReq(req);
+app.get('/api/admin/status', need('server.status', 'server.hypixel'), (req, res) => {
+  const all = { ...status.adminStatus(), perf: perf.summary() };
+  let s = all;
+  if (notOwner(req)) {
+    const see = p => auth.can(req, p);
+    s = see('server.status') ? { ...all } : { ok: all.ok, load: all.load, why: all.why, at: all.at, hypixel: all.hypixel };
+    if (!see('server.hypixel') && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
+    // В расходе по дням рядом лежат посещения — их видно только с правом «Посещения»
+    else if (s.hypixel?.usage?.perDay && !see('server.visits')) s.hypixel = { ...s.hypixel, usage: { ...s.hypixel.usage, perDay: s.hypixel.usage.perDay.map(d => ({ day: d.day, calls: d.calls })) } };
+    // Ключ Hypixel: только «работает/нет» и срок, без начала и конца ключа и откуда он взят
+    if (s.api?.key) { const { masked, source, setAt, ...key } = s.api.key; s.api = { ...s.api, key }; }
+    if (s.profile) s.profile = { ...s.profile, error: null };
+  }
   // Расход по ключам API (те же счётчики, что на «Аккаунте») — только владельцу
-  if (!viewerOnly(req)) s.apiKeys = apiKeys.list().filter(k => !k.revokedAt || k.days.some(d => d.req)).map(k => ({
+  if (!notOwner(req)) s.apiKeys = apiKeys.list().filter(k => !k.revokedAt || k.days.some(d => d.req)).map(k => ({
     id: k.id, name: k.name, who: k.who, players: k.players, paused: k.paused, autoCut: k.autoCut, revokedAt: k.revokedAt,
     perDay: k.perDay, hypixelCap: k.hypixelCap, lastUsedAt: k.lastUsedAt, today: k.today, days: k.days,
     week: k.days.reduce((a, d) => ({ req: a.req + (d.req || 0), hypixel: a.hypixel + (d.hypixel || 0) }), { req: 0, hypixel: 0 }),
@@ -821,18 +835,24 @@ app.get('/api/admin/status', auth.requireServerView, (req, res) => {
   res.set('Cache-Control', 'no-store').json(s);
 });
 // Посещения, ошибки, тревоги и почта — блоки на странице «Сервер»
-app.get('/api/admin/monitor', auth.requireServerView, (req, res) => {
+const VISIT_KEYS = ['today', 'yesterday', 'week', 'month', 'quarter', 'prev', 'days', 'geo'];
+app.get('/api/admin/monitor', need('server.visits', 'server.errors'), (req, res) => {
   const m = { ...monitor.summary(), geo: geo.info() };
-  // Блок почты (адрес, способ отправки) и тревоги — только владельцу
-  if (viewerOnly(req)) { delete m.mail; delete m.discord; m.alerts = []; m.viewer = true; }
+  if (notOwner(req)) {
+    // Блок почты (адрес, способ отправки) и тревоги — только владельцу
+    delete m.mail; delete m.discord; m.alerts = []; m.viewer = true;
+    if (!auth.can(req, 'server.visits')) for (const k of VISIT_KEYS) delete m[k];
+    if (!auth.can(req, 'server.errors')) m.errors = [];
+    m.canResolve = auth.can(req, 'server.errors.resolve');
+  } else m.canResolve = true;
   res.set('Cache-Control', 'no-store').json(m);
 });
-app.get('/api/admin/monitor/day/:day', auth.requireServerView, (req, res) => {
+app.get('/api/admin/monitor/day/:day', need('server.visits'), (req, res) => {
   const d = monitor.dayStatsOf(req.params.day);
   res.set('Cache-Control', 'no-store');
   return d ? res.json(d) : res.status(404).json({ error: 'Нет такого дня' });
 });
-app.post('/api/admin/monitor/resolve', auth.requireAdmin, express.json({ limit: '1kb' }), (req, res) => res.json({ ok: monitor.resolve(String(req.body?.fp || '')) }));
+app.post('/api/admin/monitor/resolve', need('server.errors.resolve'), express.json({ limit: '1kb' }), (req, res) => res.json({ ok: monitor.resolve(String(req.body?.fp || '')) }));
 app.post('/api/admin/monitor/test-mail', auth.requireAdmin, async (req, res) => {
   if (!mailerInfo().configured) return res.json({ ok: false, error: 'Почта не настроена: впиши в .env SMTP_USER и SMTP_PASS (или RESEND_API_KEY, или MAIL_DOMAIN)' });
   try {
@@ -850,7 +870,7 @@ mountHypixelKey(app, {
   express, requireAdmin: auth.requireAdmin, key: hypixelKey,
   health: () => { const h = apiStats.snapshot().hypixel; return h.keyErrorAt > (h.keyOkAt || 0) ? { state: 'invalid', error: h.keyError } : { state: h.keyOkAt ? 'ok' : 'unknown' }; },
 });
-mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
+mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, need, isOwner: isOwnerReq, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
   res.json(await testDiscordAlert());
 });
