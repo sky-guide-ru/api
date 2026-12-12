@@ -45,8 +45,8 @@ import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
 import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerRefreshDue } from '@sky-guide/core/state.js';
 import { bazaarFlips, craftFlips, cropProfits, npcPrices } from '@sky-guide/core/analysis/money.js';
 import { iconMeta, getSkin, getTexture, getRender, getAvatar } from '@sky-guide/core/icons.js';
-import { loadPacks, packs } from '@sky-guide/core/packs.js';
-import { syncOfficialPack } from '@sky-guide/core/pack-sync.js';
+import { loadPacks, packs, probePacks } from '@sky-guide/core/packs.js';
+import { syncOfficialPack, autoPacksDir } from '@sky-guide/core/pack-sync.js';
 import { rarityRu } from '@sky-guide/core/i18n/ru.js';
 import { fillPetLore } from '@sky-guide/core/lib/pet-lore.js';
 import { getItemRu, getLoreRu, getLoreEn, allItems, searchItems, normalizeId, loadFromNeuAsync, translateLore as translateLoreRu, translateLoreLine as translateLoreLineRu } from '@sky-guide/core/items-ru/index.js';
@@ -766,7 +766,7 @@ app.get('/api/version', (req, res) => res.json({ build: buildId() }));
 // Лампочка нагрузки для игроков и подробная панель для владельца (#/status)
 app.get('/api/status', (req, res) => res.set('Cache-Control', 'no-store').json(status.publicStatus()));
 // Роль «просмотр сервера» видит те же цифры, но без расхода ключа Hypixel по дням и без кнопок (POST — только владельцу)
-const viewerOnly = req => !!req.sbUser?.viewer && !req.sbUser.admin;
+const viewerOnly = req => !!req.sbUser && !req.sbUser.admin; // «Сервер» пускает владельца и держателей роли с правом server.view: им без почты, Discord и расхода ключа
 app.get('/api/admin/status', auth.requireServerView, (req, res) => {
   const s = { ...status.adminStatus(), perf: perf.summary() };
   if (viewerOnly(req) && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
@@ -806,7 +806,7 @@ mountHypixelKey(app, {
 { const c0 = catalogJob.get(); if (c0) corePlan.setCatalog(c0); }
 const planGraph = createPlanGraph({ file: path.join(config.dataDir, 'plan-overlay.json'), core: corePlan, makeCtx: advisorCtx });
 mountPlanGraph(app, {
-  express, requireAdmin: auth.requireAdmin, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
+  express, requireAdmin: auth.requireAdmin, requireEditor: auth.requirePlanEditor, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
 });
 mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
@@ -1101,6 +1101,16 @@ function withObtainment(ru, obt) {
 
 let packInfo = [];
 app.get('/api/packs', (req, res) => res.json(packInfo));
+app.get('/api/packs/probe/:id', auth.requireAdmin, (req, res) => {
+  const id = String(req.params.id);
+  if (!/^[A-Za-z0-9_;:\-]+$/.test(id)) return res.status(400).json({ error: 'bad id' });
+  const raw = neu.items.get(id)?.rawNbt || '';
+  const dir = autoPacksDir();
+  const sync = { dir, files: (() => { try { return fs.readdirSync(dir).map(f => ({ f, size: fs.statSync(path.join(dir, f)).size, mtime: fs.statSync(path.join(dir, f)).mtime })); } catch (e) { return e.message; } })(),
+    meta: (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'official.json'), 'utf8')); } catch (e) { return e.message; } })(),
+    packsDir: (() => { try { return fs.readdirSync(config.packsDir); } catch (e) { return e.message; } })(), core: (() => { try { return JSON.parse(fs.readFileSync(new URL('../node_modules/@sky-guide/core/package.json', import.meta.url), 'utf8')).version; } catch (e) { return e.message; } })() };
+  res.json({ sync, inNeu: neu.items.has(id), neuItems: neu.items.size, ...probePacks(id, (/ItemModel:"([^"]+)"/.exec(raw) || [])[1]) });
+});
 app.post('/api/packs/reload', auth.requireAdmin, (req, res) => { packInfo = loadPacks(); res.json(packInfo); });
 app.get('/api/icon/:id', (req, res) => res.json(iconMeta(req.params.id)));
 app.post('/api/icons', express.json({ limit: '200kb' }), (req, res) => {

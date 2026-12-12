@@ -39,6 +39,7 @@
 - `GET /api/news`
 - `GET /api/news/latest`
 - `GET /api/packs`
+- `GET /api/packs/probe/:id`
 - `GET /api/part/:name`
 - `GET /api/player-skin/:uuid`
 - `GET /api/players/stats`
@@ -275,6 +276,10 @@
 - `POST /account/api-keys/revoke`
 - `POST /account/logout-all`
 - `POST /account/password`
+- `POST /account/players/roles`
+- `POST /account/roles`
+- `POST /account/roles/delete`
+- `POST /account/roles/update`
 - `POST /account/users`
 - `POST /account/users/delete`
 - `POST /account/users/reset`

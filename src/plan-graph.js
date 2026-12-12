@@ -153,29 +153,29 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   return { snapshot, check, draft, states, save, rollback, history, preview };
 }
 
-export function mountPlanGraph(app, { express, requireAdmin, graph, viewFor, whoami = () => 'владелец' }) {
+export function mountPlanGraph(app, { express, requireAdmin, requireEditor = requireAdmin, graph, viewFor, whoami = () => 'владелец' }) {
   const json = express.json({ limit: '1mb' });
   const nc = res => res.set('Cache-Control', 'no-store');
   const fail = (res, r) => nc(res).status(r.status || 400).json({ errors: r.errors });
-  app.get('/api/admin/plan-graph', requireAdmin, (req, res) => nc(res).json(graph.snapshot()));
-  app.get('/api/admin/plan-graph/history', requireAdmin, (req, res) => nc(res).json({ history: graph.history() }));
+  app.get('/api/admin/plan-graph', requireEditor, (req, res) => nc(res).json(graph.snapshot()));
+  app.get('/api/admin/plan-graph/history', requireEditor, (req, res) => nc(res).json({ history: graph.history() }));
   // проверка и черновик: ошибки и, если их нет, граф с описаниями нод для холста (слой ещё не сохранён)
-  app.post('/api/admin/plan-graph/check', requireAdmin, json, (req, res) => nc(res).json(graph.draft(req.body?.overlay, whoami(req))));
-  app.post('/api/admin/plan-graph/preview', requireAdmin, json, async (req, res) => {
+  app.post('/api/admin/plan-graph/check', requireEditor, json, (req, res) => nc(res).json(graph.draft(req.body?.overlay, whoami(req))));
+  app.post('/api/admin/plan-graph/preview', requireEditor, json, async (req, res) => {
     try {
       const view = await viewFor(req, req.body?.player ? String(req.body.player).slice(0, 40) : '');
       const r = graph.preview(req.body?.overlay, view, { by: whoami(req) });
       return r.ok ? nc(res).json(r) : fail(res, r);
     } catch (e) { return fail(res, { status: 500, errors: [e.message] }); }
   });
-  app.post('/api/admin/plan-graph/states', requireAdmin, json, async (req, res) => {
+  app.post('/api/admin/plan-graph/states', requireEditor, json, async (req, res) => {
     try {
       const view = await viewFor(req, req.body?.player ? String(req.body.player).slice(0, 40) : '');
       const r = graph.states(req.body?.overlay, view, { by: whoami(req) });
       return r.ok ? nc(res).json(r) : fail(res, r);
     } catch (e) { return fail(res, { status: 500, errors: [e.message] }); }
   });
-  app.put('/api/admin/plan-graph', requireAdmin, json, (req, res) => {
+  app.put('/api/admin/plan-graph', requireEditor, json, (req, res) => {
     const r = graph.save(req.body?.overlay, { by: whoami(req), note: req.body?.note, rev: req.body?.rev });
     return r.ok ? nc(res).json(r.snapshot) : fail(res, r);
   });
