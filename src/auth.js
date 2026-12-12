@@ -171,8 +171,9 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
   // Шрифт Onest для серверных страниц (вход, /account): тот же, что на сайте, а не «какой найдётся в системе».
   // Без него браузер брал локальный Onest/Inter или системный шрифт, и у части людей кириллица (ф, Д) рисовалась чужими знаками.
   router.get('/account-fonts/:file', (req, res) => {
-    if (!FONT_FILES.has(req.params.file)) return res.sendStatus(404);
-    res.set('Cache-Control', 'public, max-age=31536000, immutable').type('font/woff2').sendFile(path.join(FONT_DIR, req.params.file));
+    const font = FONT_FILES.get(req.params.file);
+    if (!font) return res.sendStatus(404);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable').type('font/woff2').send(font);
   });
 
   router.get('/login', (req, res) => {
@@ -485,9 +486,9 @@ export const head = id => `/api/head/${encodeURIComponent(id || 'MHF_Steve')}?si
 // Onest из @fontsource: кириллица и латиница, начертания 400–700 (как на сайте, web/src/styles.css)
 const FONT_DIR = path.dirname(createRequire(import.meta.url).resolve('@fontsource/onest/files/onest-latin-400-normal.woff2'));
 const FONT_RANGES = { cyrillic: 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116', latin: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD' };
-const FONT_FILES = new Set();
+const FONT_FILES = new Map(); // имя → содержимое: 8 файлов по ~20 КБ читаются один раз при запуске
 const FONT_FACES = Object.entries(FONT_RANGES).flatMap(([sub, range]) => [400, 500, 600, 700].map(w => {
-  const file = `onest-${sub}-${w}-normal.woff2`; FONT_FILES.add(file);
+  const file = `onest-${sub}-${w}-normal.woff2`; FONT_FILES.set(file, fs.readFileSync(path.join(FONT_DIR, file)));
   return `@font-face{font-family:'Onest';font-style:normal;font-weight:${w};font-display:swap;src:url(/account-fonts/${file}) format('woff2');unicode-range:${range}}`;
 })).join('');
 
