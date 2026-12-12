@@ -239,6 +239,7 @@
 - `GET /v1/players/:name/profiles/:profile/networth`
 - `GET /v1/players/:name/profiles/:profile/pets`
 - `GET /v1/players/:name/profiles/:profile/plan`
+- `GET /v1/players/:name/profiles/:profile/route`
 - `GET /v1/players/:name/profiles/:profile/progress`
 - `GET /v1/players/:name/profiles/:profile/sacks`
 - `GET /v1/players/:name/profiles/:profile/summary`
