@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: Страницы входа и `/account` грузят свой шрифт Onest (`@fontsource/onest`, `GET /account-fonts/:file`) вместо системного: у части браузеров кириллица (ф, Д) рисовалась чужими знаками.
+- EN: Sign-in and `/account` pages load their own Onest font instead of relying on a system font.
+
 - RU: `/account`: «Аккаунты сайта» (пароль) и «Игроки через Discord» — отдельные блоки. Discord-вход с тем же ником, что у аккаунта сайта, показывается внутри его карточки, а не отдельной строкой (данные не меняются). У игроков из Discord видно имя Discord, первый и последний вход (`firstAt`/`lastAt` в `public-accounts.json`) и подтверждение на сервере Discord.
 - EN: `/account` splits password accounts from Discord sign-ins; a Discord sign-in with the same nick as a site account sits inside that account's card. Discord players show their Discord name, first/last sign-in and Discord-server verification.
 
