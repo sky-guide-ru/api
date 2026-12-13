@@ -921,7 +921,7 @@ mountHypixelKey(app, {
 const planGraph = createPlanGraph({ file: path.join(config.dataDir, 'plan-overlay.json'), core: corePlan, makeCtx: advisorCtx });
 mountFactsRoutes(app, { express, requireAdmin: auth.requireAdmin, layer: factsLayer, whoami: req => req.sbUser?.name || 'владелец' });
 mountPlanGraph(app, {
-  express, requireAdmin: auth.requireAdmin, requireEditor: auth.requirePlanEditor, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
+  express, requireAdmin: auth.requireAdmin, requireEditor: need('plan.edit'), requireViewer: need('plan.view'), graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
 });
 mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, need, isOwner: isOwnerReq, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
