@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: `/api/route` — расчёт «Что делать» (тот же, что `/v1/…/route`) для игрока, которого смотрит сайт; нужен новой вкладке «Путь».
+- EN: `/api/route` — the “What to do” calculation (same as `/v1/…/route`) for the player the site is viewing; used by the new “Path” tab.
+
 - RU: core 0.5.65 — пробная ручка `route`: «как получить» у аксессуаров по-русски; стиль «покупать» не ставит в шаги вещь дороже свободных монет; новое поле шага `buyPrice`.
 - EN: core 0.5.65 — trial `route` endpoint: accessory obtain texts in Russian; the “buy” style skips items above free coins; new step field `buyPrice`.
 
