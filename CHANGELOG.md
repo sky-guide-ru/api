@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.61 — пробная ручка `route`: способ получения по карману, ингредиенты без рынка из справочника, у шага уровня Slayer остаток опыта, число боссов и цена квестов, порядок шагов по условиям.
+- EN: core 0.5.61 — trial `route` endpoint: affordable obtain method, no-market ingredients from the catalog, slayer level steps show remaining XP, boss count and quest cost, step order follows prerequisites.
+
 - RU: core 0.5.60 — слееры: долгий бой без запаса живучести оценивается «тяжело»; в `obtain` пробной ручки `route` раскрыт состав крафта и Forge, способ выбирается по карману.
 - EN: core 0.5.60 — slayers: a long fight without a survivability margin is rated “hard”; `obtain` in the trial `route` endpoint lists craft and Forge ingredients and picks an affordable method.
 
