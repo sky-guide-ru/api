@@ -63,13 +63,6 @@ test('проверка и подбор посадки', () => withApp({}, async 
   const chk = await (await post('/api/greenhouse/check', { cells: { 0: 'WHEAT', 2: 'WHEAT', 9: '<script>' }, target: 'ALPHA' })).json();
   assert.equal(chk.target.spots.length, 2);
   assert.equal(chk.used, 2);
-  // песочница: кадры по циклам и среднее по прогонам; пустая сетка — отказ
-  const sim = await (await post('/api/greenhouse/sim', { cells: { 0: 'WHEAT', 2: 'WHEAT' }, cycles: 20 })).json();
-  assert.equal(sim.frames.length, 21);
-  assert.ok(sim.average.some(a => a.id === 'ALPHA'));
-  await new Promise(r => setTimeout(r, 750));
-  assert.equal((await post('/api/greenhouse/sim', { cells: {} })).status, 400);
-  await new Promise(r => setTimeout(r, 750));
   const open = []; for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) open.push(y * 10 + x);
   const plan = await (await post('/api/greenhouse/plan', { targets: ['RING'], open })).json();
   assert.deepEqual(plan.targets[0].spots, [[1, 1]]);

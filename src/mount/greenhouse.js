@@ -1,6 +1,6 @@
 // Адреса сервера для раздела «Greenhouse» (расчёты — в @sky-guide/core/greenhouse)
 import express from 'express';
-import { greenhousePage, greenhouseList, greenhouseProfit, greenhouseCheck, greenhousePlan, greenhouseStages, greenhouseSim, getGreenhouseState, setGreenhouseState } from '@sky-guide/core/greenhouse/index.js';
+import { greenhousePage, greenhouseList, greenhouseProfit, greenhouseCheck, greenhousePlan, greenhouseStages, getGreenhouseState, setGreenhouseState } from '@sky-guide/core/greenhouse/index.js';
 
 const ID = /^[A-Z0-9_:]{2,40}$/;
 const num = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
@@ -18,7 +18,6 @@ export function greenhousePublic({ catalog, price }) {
  * POST /api/greenhouse/check           — { cells, open, target }: что и где вырастет
  * POST /api/greenhouse/plan            — { targets, open }: подбор посадки
  * POST /api/greenhouse/stages          — { target, open, stock?, full? }: путь до цели по этапам, у каждого своя посадка
- * POST /api/greenhouse/sim             — { cells, open, cycles?, harvest? }: песочница, прогон расстановки по циклам роста
  * POST /api/greenhouse/state           — { known?, open?, cells? }: сохранить отметки (только свой профиль)
  * getView(req) → { member, self }; catalog() → справочник; price/cost(id) → цена продажи и покупки.
  */
@@ -79,21 +78,6 @@ export function mountGreenhouseRoutes(app, { getView, isGuest = () => false, cat
     }
     const out = greenhouseStages({ catalog: c, target: String(b.target || ''), open: b.open, stock, full: !!b.full });
     if (!out) return res.status(404).json({ error: 'Такой мутации нет' });
-    if (memo.size > 200) memo.clear();
-    memo.set(key, { cat: c, out });
-    res.json(out);
-  });
-  // Песочница считает несколько прогонов: та же очередь по адресу, что у подбора
-  app.post('/api/greenhouse/sim', json, (req, res) => {
-    const c = cat(res); if (!c) return;
-    const b = req.body || {};
-    const key = JSON.stringify(['sim', b.cells, b.open, b.cycles, b.harvest !== false, b.speed]);
-    if (memo.get(key)?.cat === c) return res.json(memo.get(key).out);
-    const ip = clientIp(req), now = Date.now();
-    if (now - (last.get(ip) || 0) < planEveryMs) return res.status(429).json({ error: 'Подбор уже считается, подожди секунду' });
-    last.set(ip, now);
-    const out = greenhouseSim({ catalog: c, cells: b.cells, open: b.open, cycles: Math.min(120, Number(b.cycles) || 60), harvest: b.harvest !== false, speed: num(b.speed) });
-    if (!out) return res.status(400).json({ error: 'Сначала посади что-нибудь на сетку' });
     if (memo.size > 200) memo.clear();
     memo.set(key, { cat: c, out });
     res.json(out);

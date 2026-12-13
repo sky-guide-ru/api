@@ -117,7 +117,6 @@
 - `GET /api/greenhouse/profit`
 - `POST /api/greenhouse/check`
 - `POST /api/greenhouse/plan`
-- `POST /api/greenhouse/sim`
 - `POST /api/greenhouse/stages`
 - `POST /api/greenhouse/state`
 
