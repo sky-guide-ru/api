@@ -348,6 +348,11 @@ const mcp = createMcp({ clientIp: req => auth.clientIp(req),
 });
 app.use(mcp.router); // до входа на сайт: у /mcp свой вход (OAuth), cookie сайта там не нужна
 auth.setMcp?.(mcp.oauth); // список подключений и «Отозвать» на /account
+// Новый расчёт «Что делать» на графе справочника (core plan/view.js): направления, шаги по выбранному, занятия. Один расчёт для /v1 … /route и для страницы сайта (/api/route)
+const routeView = (v, q = {}) => (planCatalog(), { player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
+    ...corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, { price: id => buyPriceOf(id) || priceOf(id) || 0 }), { style: q.style, focus: q.focus, max: q.max, legacy: v.analysis?.roadmap || [],
+      // «как выполнить» по шагам: тот же разбор, что у карточки предмета (NPC, остров, варп, координаты, цена), с требованиями этого игрока
+      obtain: id => obtainGuide(id, { neu, prices, getCollections: () => moneyMod.craftCollections, member: v.member }) }) });
 app.use('/v1', createV1({
   keys: v1Keys, clientIp: req => auth.clientIp(req), open: () => auth.publicView, openPerMin: Number(process.env.V1_PER_MIN) || 120,
   catalog: {
@@ -404,10 +409,7 @@ app.use('/v1', createV1({
   plan: v => ({ player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
     steps: (v.analysis?.roadmap || []).filter(s => s.priority > 0).map(v1Step) }),
   // новый расчёт «Что делать» на графе справочника (core plan/view.js): направления, шаги по выбранному, занятия. Пока только здесь, страница сайта его не показывает
-  route: (v, q = {}) => (planCatalog(), { player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
-    ...corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, { price: id => buyPriceOf(id) || priceOf(id) || 0 }), { style: q.style, focus: q.focus, max: q.max, legacy: v.analysis?.roadmap || [],
-      // «как выполнить» по шагам: тот же разбор, что у карточки предмета (NPC, остров, варп, координаты, цена), с требованиями этого игрока
-      obtain: id => obtainGuide(id, { neu, prices, getCollections: () => moneyMod.craftCollections, member: v.member }) }) }),
+  route: (v, q) => routeView(v, q),
   money: v => {
     const extra = { networth: Number(v.analysis?.gear?.networth?.total) || 0 };
     const methods = v.analysis?.methods || moneyMod.moneyMethods(v.member, extra);
@@ -708,6 +710,17 @@ function enPart(name, p) {
   }
   return out;
 }
+// «Что делать», вид «Путь»: тот же расчёт, что /v1/players/:name/profiles/:profile/route, для игрока, которого сейчас смотрит сайт
+app.get('/api/route', async (req, res) => {
+  const style = ['auto', 'buy', 'farm'].includes(String(req.query.style)) ? String(req.query.style) : 'auto';
+  const focus = String(req.query.focus || '').replace(/[^\w-]/g, '').slice(0, 30) || null;
+  if (req.sbGuest && !req.sbWant) return res.json({ empty: true });
+  let v;
+  try { v = await req.sbView(); } catch (e) { return res.status(e.status || 502).json({ error: e.message, code: e.code || null }); }
+  res.set('Cache-Control', 'private, no-cache');
+  res.json(routeView(v, { style, focus, max: Math.max(1, Math.min(12, parseInt(req.query.max, 10) || 12)) }));
+});
+
 app.get('/api/part/:name', async (req, res) => {
   if (!PARTS[req.params.name]) return res.status(404).json({ error: 'Нет такого раздела' });
   let v;
