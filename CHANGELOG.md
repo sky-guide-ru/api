@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.63 — пробная ручка `route`: аксессуары-цели по пометкам справочника (старых Personal Compactor 4000–7000 нет, шесть новых по навыкам есть), порядок M1 и Catacombs 28, цена шага по частям рецепта.
+- EN: core 0.5.63 — trial `route` endpoint: accessory goals follow catalog flags (legacy Personal Compactor 4000–7000 gone, the six skill compactors added), M1 before Catacombs 28, step cost by recipe parts.
+
 - RU: core 0.5.62 — пауза после 429 (суточный лимит Hypixel) снимается при смене ключа: баннер «профиль не обновляется» и тревога бота гаснут.
 - EN: core 0.5.62 — the 429 pause (daily Hypixel limit) clears when the key changes, so the "profile not updating" banner and the bot alert go away.
 
