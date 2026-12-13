@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.65 — пробная ручка `route`: «как получить» у аксессуаров по-русски; стиль «покупать» не ставит в шаги вещь дороже свободных монет; новое поле шага `buyPrice`.
+- EN: core 0.5.65 — trial `route` endpoint: accessory obtain texts in Russian; the “buy” style skips items above free coins; new step field `buyPrice`.
+
 - RU: core 0.5.63 — пробная ручка `route`: аксессуары-цели по пометкам справочника (старых Personal Compactor 4000–7000 нет, шесть новых по навыкам есть), порядок M1 и Catacombs 28, цена шага по частям рецепта.
 - EN: core 0.5.63 — trial `route` endpoint: accessory goals follow catalog flags (legacy Personal Compactor 4000–7000 gone, the six skill compactors added), M1 before Catacombs 28, step cost by recipe parts.
 
