@@ -40,6 +40,9 @@ import { getItemsResource, getCollectionsResource, getSkillsResource, getElectio
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
 import { buildCatalog, priceCard, validateFacts, applyFacts, edgeKey } from '@sky-guide/core/catalog/index.js';
+// слежение за Hypixel (core ≥ 0.5.57): namespace-импорт, чтобы старый core не ломал запуск
+import * as catalogCore from '@sky-guide/core/catalog/index.js';
+import * as hnewsCore from '@sky-guide/core/hypixel-news/index.js';
 import { itemPage, wikiUpgrades, mergeSet, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage, islandMap, islandRoute } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
@@ -94,6 +97,7 @@ import { electionNow } from '@sky-guide/core/calendar/election-store.js';
 import { mountNewsRoutes } from './mount/news.js';
 import { createSurveyStore, mountSurveyRoutes } from './survey/index.js';
 import { createProgressSurveyStore, mountProgressSurveyRoutes } from './survey/progress.js';
+import { createSurveySwitches, mountSurveySwitchRoutes } from './survey/switches.js';
 import { mountPublicRoutes, renderIndexHtml, createGuestLimiter, publicConfig } from './public.js';
 import { mountLegalRoutes, hiddenPlayers } from './legal.js';
 import { createLeaderboard, createHiddenFilter, mountLeaderboardRoutes, leaderboardView } from './leaderboard.js';
@@ -118,6 +122,7 @@ import { createFeedback, mountFeedbackRoutes } from './feedback.js';
 import { langMiddleware, isEn, inLang, translateDeep, getTranslator, preferredLang } from '@sky-guide/core/i18n/lang.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
 import { createV1 } from './v1/index.js';
+import { createMcp, internalSecret } from './mcp/index.js';
 import { createCatalogJob, mountCatalogRoutes } from './catalog.js';
 import { createHypixelNewsJob, mountHypixelNewsRoutes } from './hypixel-news.js';
 import { getJson } from '@sky-guide/core/http.js';
@@ -155,7 +160,11 @@ app.use(gzip()); // сжатие JSON/JS/CSS: профиль и сайт гру�
 setTimeout(() => getTranslator(), 3000).unref(); // словарь английской версии собираем заранее, а не на первом запросе
 app.use(langMiddleware()); // английская версия (/en/): язык запроса и перевод ответов — server/i18n/lang.js
 // Ключи /v1 для своих бота и мода (data/api-keys.json): выдаёт и отзывает владелец на странице «Аккаунт»
-const apiKeys = createKeyStore({ dataDir: config.dataDir });
+// Ключ API сверх лимита походов в Hypixel за сутки — данные игроков ему закрываются сами, владельцу тревога (почта/Discord)
+const apiKeys = createKeyStore({ dataDir: config.dataDir, onCut: (k, n) => {
+  console.warn(`[ключи API] ключу ${k.id} закрыты данные игроков: ${n} походов в Hypixel за сутки (лимит ${k.hypixelCap})`);
+  try { monitor.alert(`apikey-cut:${k.id}`, tx`Ключу API «${k.name}» закрыты данные игроков`, tx`За сутки ключ «${k.name}»${k.who ? tx` (${k.who})` : ''} заставил сайт сходить в Hypixel ${n} раз при лимите ${k.hypixelCap}. Данные игроков ему закрыты автоматически, общие данные работают. Открыть снова — /account → «Ключи API».`); } catch { /* монитор ещё не готов */ }
+} });
 const auth = createAuth(process.env, { dataDir: config.dataDir, apiKeys });
 // Поиск и нейросети: обычные адреса открытых разделов (/guides/fishing, /item/HYPERION) с готовым текстом (server/seo)
 // market — живые цены для гайда The Forge (выгодные рецепты), collections — пороги коллекций для «Requires: Mithril X»
@@ -201,7 +210,7 @@ const hypixelKey = createHypixelKey({
 mountAccountLogin(app, { auth, env: process.env, siteUrl: publicConfig(process.env).siteUrl,
   resolveUuid: async name => state.member?.uuid && String(state.player?.name || '').toLowerCase() === name.toLowerCase()
     ? { uuid: state.member.uuid, name: state.player.name } : resolveUuid(name), resolveName, getPlayer,
-  store: createAccountStore({ file: path.join(config.dataDir, 'public-accounts.json') }), settingsFile: path.join(config.dataDir, 'discord-oauth.json') });
+  store: createAccountStore({ file: path.join(config.dataDir, 'public-accounts.json') }), verifiedOf: id => discordLinks.get(id), settingsFile: path.join(config.dataDir, 'discord-oauth.json') });
 const discordLinking = mountDiscordLink(app, { env: process.env, store: discordLinks,
   live: () => { const v = botSettings.get('verify'); return { on: v.on, guildId: botGuildId() || undefined, roleId: v.role, syncNick: v.nick }; }, siteUrl: publicConfig(process.env).siteUrl, clientIp: auth.clientIp, resolveUuid, getPlayer });
 app.get(['/og.png', '/og-en.png'], (req, res) => res.set('Cache-Control', 'public, max-age=86400').type('image/png').sendFile(path.join(config.webDist, req.path.slice(1))));
@@ -309,8 +318,45 @@ const wealth = wealthViews({ prices, priceOf, itemName });
 const GUEST = { member: { guest: true, inv: {} }, analysis: {} };
 // /v1: куски разделов из разбора (как /api/part/:name), под понятными именами
 const V1_PARTS = { gear: 'gear', progress: 'extras', pets: 'petScore', map: 'map' };
+// Коннектор Claude (/mcp): вызывает те же ручки /v1 изнутри сервера одним из трёх секретов (новые на каждый запуск, нигде не хранятся):
+// admin — владелец (видит и скрытых по просьбе игроков, как на сайте), players — роль с правом «Claude: профили игроков», open — все остальные
+const MCP_KEYS = {
+  admin: [internalSecret(), { id: 'mcp-admin', name: 'Claude (владелец)', perMin: 1000, players: true, admin: true }],
+  players: [internalSecret(), { id: 'mcp-players', name: 'Claude (профили игроков)', perMin: 1000, players: true }],
+  open: [internalSecret(), { id: 'mcp-open', name: 'Claude', perMin: 1000, players: false }],
+};
+const v1Keys = { check: raw => { const k = Object.values(MCP_KEYS).find(([sec]) => sec === raw); return k ? { ok: true, key: k[1] } : apiKeys.check(raw); }, note: (id, e) => apiKeys.note(id, e), hypixel: id => apiKeys.hypixel(id) };
+const mcp = createMcp({ clientIp: req => auth.clientIp(req),
+  dataDir: config.dataDir, identity: req => auth.identity(req), origin: siteOrigin, keys: apiKeys, rights: who => auth.claudeRights(who),
+  version: () => corePkg.version || 'dev',
+  tools: {
+    site: () => publicConfig(process.env).siteUrl || 'https://sky-guide.ru',
+    catalog: () => catalogJob.get(), meta: () => catalogJob.meta(),
+    price: id => { const c = catalogJob.get(); return c ? priceCard(id, c, { info: priceInfo }) : null; },
+    // слежение за Hypixel: очередь для Claude по расписанию (только владелец)
+    watch: {
+      queue: () => ({ ai: hypixelNewsJob.ai(), news: hypixelNewsJob.queue(), changes: catalogJob.queue() }),
+      submit: (id, b) => hypixelNewsJob.submit(id, b),
+      verdict: (key, b) => catalogJob.verdict(key, b),
+    },
+    v1: async (p, query = {}, o = {}) => {
+      const qs = new URLSearchParams(Object.entries(query).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString();
+      const r = await fetch(`http://127.0.0.1:${config.port}${p}${qs ? `?${qs}` : ''}`, { headers: { 'X-API-Key': (MCP_KEYS[o.access] || MCP_KEYS.open)[0], 'X-Lang': o.lang === 'en' ? 'en' : 'ru' }, signal: AbortSignal.timeout(25_000) });
+      const text = await r.text();
+      let body; try { body = JSON.parse(text); } catch { body = { error: text.slice(0, 300) }; }
+      return { status: r.status, body };
+    },
+  },
+});
+app.use(mcp.router); // до входа на сайт: у /mcp свой вход (OAuth), cookie сайта там не нужна
+auth.setMcp?.(mcp.oauth); // список подключений и «Отозвать» на /account
+// Новый расчёт «Что делать» на графе справочника (core plan/view.js): направления, шаги по выбранному, занятия. Один расчёт для /v1 … /route и для страницы сайта (/api/route)
+const routeView = (v, q = {}) => (planCatalog(), { player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
+    ...corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, { price: id => buyPriceOf(id) || priceOf(id) || 0 }), { style: q.style, focus: q.focus, max: q.max, legacy: v.analysis?.roadmap || [],
+      // «как выполнить» по шагам: тот же разбор, что у карточки предмета (NPC, остров, варп, координаты, цена), с требованиями этого игрока
+      obtain: id => obtainGuide(id, { neu, prices, getCollections: () => moneyMod.craftCollections, member: v.member }) }) });
 app.use('/v1', createV1({
-  keys: apiKeys, clientIp: req => auth.clientIp(req), open: () => auth.publicView, openPerMin: Number(process.env.V1_PER_MIN) || 120,
+  keys: v1Keys, clientIp: req => auth.clientIp(req), open: () => auth.publicView, openPerMin: Number(process.env.V1_PER_MIN) || 120,
   catalog: {
     meta: () => catalogJob.meta(),
     item: id => { const c = catalogJob.get(); const card = catalogJob.item(id); return card ? { ...card, price: priceCard(card.id, c, { info: priceInfo }) } : null; },
@@ -364,6 +410,8 @@ app.use('/v1', createV1({
   summary: v => summarizeForCompare(v),
   plan: v => ({ player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
     steps: (v.analysis?.roadmap || []).filter(s => s.priority > 0).map(v1Step) }),
+  // новый расчёт «Что делать» на графе справочника (core plan/view.js): направления, шаги по выбранному, занятия. Пока только здесь, страница сайта его не показывает
+  route: (v, q) => routeView(v, q),
   money: v => {
     const extra = { networth: Number(v.analysis?.gear?.networth?.total) || 0 };
     const methods = v.analysis?.methods || moneyMod.moneyMethods(v.member, extra);
@@ -664,6 +712,17 @@ function enPart(name, p) {
   }
   return out;
 }
+// «Что делать», вид «Путь»: тот же расчёт, что /v1/players/:name/profiles/:profile/route, для игрока, которого сейчас смотрит сайт
+app.get('/api/route', async (req, res) => {
+  const style = ['auto', 'buy', 'farm'].includes(String(req.query.style)) ? String(req.query.style) : 'auto';
+  const focus = String(req.query.focus || '').replace(/[^\w-]/g, '').slice(0, 30) || null;
+  if (req.sbGuest && !req.sbWant) return res.json({ empty: true });
+  let v;
+  try { v = await req.sbView(); } catch (e) { return res.status(e.status || 502).json({ error: e.message, code: e.code || null }); }
+  res.set('Cache-Control', 'private, no-cache');
+  res.json(routeView(v, { style, focus, max: Math.max(1, Math.min(12, parseInt(req.query.max, 10) || 12)) }));
+});
+
 app.get('/api/part/:name', async (req, res) => {
   if (!PARTS[req.params.name]) return res.status(404).json({ error: 'Нет такого раздела' });
   let v;
@@ -697,22 +756,43 @@ app.get('/api/inventory', async (req, res) => {
 
 // «Сообщить об ошибке»: отправить может любой посетитель (и гость), список отзывов — только владельцу
 const feedback = createFeedback({ dataDir: config.dataDir });
-mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin });
+// Права ролей: need('право') — владелец или роль с этим правом; isOwner — то, что ролью не выдаётся
+const need = (...ps) => auth.requirePerm(...ps);
+const isOwnerReq = req => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin);
+mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, need, can: auth.can, isOwner: isOwnerReq });
 // Справочник предметов и граф (core/catalog): раз в сутки пересобирается сам, отчёт — «Владельцу» → «Справочник» (data/catalog/)
+// граф плана берёт источники вещей и узлы из справочника: подхватываем каждую новую сборку
+let planCat = null;
+function planCatalog() { let c = null; try { c = catalogJob.get(); } catch { c = null; } if (c && c !== planCat) { corePlan.setCatalog(c); planCat = c; } }
 // Правки фактов справочника владельцем (data/facts-overlay.json): сборщик применяет слой сам, после сохранения он ложится на справочник сразу
 const factsLayer = createFactsLayer({
   file: path.join(config.dataDir, 'facts-overlay.json'), facts: { validateFacts, applyFacts, edgeKey }, getCatalog: () => catalogJob.get(),
-  onChange: e => { catalogJob.live(e); corePlan.setCatalog(e); }, rebuild: () => { catalogJob.run({ reason: 'правка фактов' }).catch(() => null); },
+  onChange: e => { catalogJob.live(e); corePlan.setCatalog(e); planCat = e; }, rebuild: () => { catalogJob.run({ reason: 'правка фактов' }).catch(() => null); },
 });
 const catalogJob = createCatalogJob({
-  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: input => buildCatalog({ ...input, facts: factsLayer.ops() }), onBuilt: c => corePlan.setCatalog(c), // граф плана берёт источники вещей и узлы HotM/Garden/островов из справочника
+  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu,
+  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, holdUnreviewed: catalogCore.holdUnreviewed } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: input => buildCatalog({ ...input, facts: factsLayer.ops() }), onBuilt: c => { corePlan.setCatalog(c); planCat = c; },
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
 });
-mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin });
+mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need });
+// «Что затронуто» постом: словарь имён справочника строится один раз на версию справочника
+let touchIdx = { v: null, idx: null };
+const touchedOf = post => {
+  const cat = catalogJob.get();
+  if (!cat || !hnewsCore.touchedBy) return null;
+  if (touchIdx.v !== cat.version) touchIdx = { v: cat.version, idx: hnewsCore.nameIndex(cat) };
+  return hnewsCore.touchedBy(post, cat, { guides: GUIDE_LIST, idx: touchIdx.idx });
+};
+// «Сверка Claude» поста: правки справочника по вещам, которые назвал пост
+const reviewOf = post => {
+  const ids = new Set((touchedOf(post)?.have || []).map(x => x.id));
+  const w = catalogJob.watchView();
+  return ids.size && w ? w.other.filter(r => ids.has(r.id.split('|')[0])) : [];
+};
 // «Новости Hypixel»: посты о SkyBlock с вики → черновик пересказа (Claude) → публикация владельцем («Владельцу» → «Новости Hypixel»)
 let hnClient = null;
 const hypixelNewsJob = createHypixelNewsJob({
-  dataDir: config.dataDir, fetchJson: url => getJson(url, { timeout: 20_000 }),
+  dataDir: config.dataDir, fetchJson: url => getJson(url, { timeout: 20_000 }), touched: touchedOf, review: reviewOf,
   client: async () => {
     const key = (process.env.ANTHROPIC_API_KEY || '').trim();
     if (!key) return null;
@@ -722,13 +802,17 @@ const hypixelNewsJob = createHypixelNewsJob({
   pages: () => [...GUIDE_LIST.map(g => ({ path: `guides/${g.id}`, title: `гайд ${g.title}` })),
     { path: 'wiki', title: 'вики предметов' }, { path: 'market', title: 'рынок: Bazaar и Auction House' }, { path: 'events', title: 'события и мэр' }, { path: 'money', title: 'способы заработка' }],
 });
-mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin });
+mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin, need, can: auth.can, decide: (rid, act) => catalogJob.decide(rid, act) });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
-mountSurveyRoutes(app, { express, store: createSurveyStore(config.dataDir), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru') });
+const surveySwitches = createSurveySwitches(config.dataDir);
+const surveyStore = createSurveyStore(config.dataDir), progressSurveyStore = createProgressSurveyStore(config.dataDir);
+mountSurveyRoutes(app, { express, store: surveyStore, clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, need, goal: Number(process.env.SURVEY_GOAL) || 100, langOf: () => (isEn() ? 'en' : 'ru'), isOn: () => surveySwitches.on('advisor') });
 // Опрос «Этапы прогресса» (/#/progress-survey): один раз на ник и браузер, итоги — только владельцу (data/progress-survey.json)
-mountProgressSurveyRoutes(app, { express, store: createProgressSurveyStore(config.dataDir), view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name) });
+mountProgressSurveyRoutes(app, { express, store: progressSurveyStore, view: want => playerView(want), clientIp: auth.clientIp, requireAdmin: auth.requireAdmin, need, langOf: () => (isEn() ? 'en' : 'ru'), hidden: name => hiddenPlayers().has(name), isOn: () => surveySwitches.on('progress') });
+// Выключатели обоих опросов («Сервер» → «Опросы»)
+mountSurveySwitchRoutes(app, { express, switches: surveySwitches, counts: { progress: () => progressSurveyStore.size(), advisor: () => surveyStore.count() }, canView: need('surveys.results'), canManage: need('surveys.toggle') });
 app.get('/api/players/stats', (req, res) => res.json(players.stats()));
-mountLeaderboardRoutes(app, { board, express, isAdmin: req => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin) });
+mountLeaderboardRoutes(app, { board, express, isAdmin: req => auth.can(req, 'leaderboard.hide') });
 
 // Сравнение профилей: /api/compare?p=Steve/Apple&p=Alex/Banana (до 4 игроков). Пустой профиль — тот, где игрок играет
 app.get('/api/compare', async (req, res) => {
@@ -771,26 +855,50 @@ function buildId() {
 app.get('/api/version', (req, res) => res.json({ build: buildId() }));
 // Лампочка нагрузки для игроков и подробная панель для владельца (#/status)
 app.get('/api/status', (req, res) => res.set('Cache-Control', 'no-store').json(status.publicStatus()));
-// Роль «просмотр сервера» видит те же цифры, но без расхода ключа Hypixel по дням и без кнопок (POST — только владельцу)
-const viewerOnly = req => !!req.sbUser && !req.sbUser.admin; // «Сервер» пускает владельца и держателей роли с правом server.view: им без почты, Discord и расхода ключа
-app.get('/api/admin/status', auth.requireServerView, (req, res) => {
-  const s = { ...status.adminStatus(), perf: perf.summary() };
-  if (viewerOnly(req) && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
+// «Сервер» по правам ролей: server.status — состояние сайта, server.hypixel — расход ключа Hypixel по дням,
+// server.visits — посещения, server.errors — ошибки. Почта, тревоги, ключи API и сам ключ Hypixel — только владельцу
+const notOwner = req => !isOwnerReq(req);
+app.get('/api/admin/status', need('server.status', 'server.hypixel'), (req, res) => {
+  const all = { ...status.adminStatus(), perf: perf.summary() };
+  let s = all;
+  if (notOwner(req)) {
+    const see = p => auth.can(req, p);
+    s = see('server.status') ? { ...all } : { ok: all.ok, load: all.load, why: all.why, at: all.at, hypixel: all.hypixel };
+    if (!see('server.hypixel') && s.hypixel) s.hypixel = { ...s.hypixel, usage: null };
+    // В расходе по дням рядом лежат посещения — их видно только с правом «Посещения»
+    else if (s.hypixel?.usage?.perDay && !see('server.visits')) s.hypixel = { ...s.hypixel, usage: { ...s.hypixel.usage, perDay: s.hypixel.usage.perDay.map(d => ({ day: d.day, calls: d.calls })) } };
+    // Ключ Hypixel: только «работает/нет» и срок, без начала и конца ключа и откуда он взят
+    if (s.api?.key) { const { masked, source, setAt, ...key } = s.api.key; s.api = { ...s.api, key }; }
+    if (s.profile) s.profile = { ...s.profile, error: null };
+  }
+  // Расход по ключам API (те же счётчики, что на «Аккаунте») — только владельцу
+  if (!notOwner(req)) s.apiKeys = apiKeys.list().filter(k => !k.revokedAt || k.days.some(d => d.req)).map(k => ({
+    id: k.id, name: k.name, who: k.who, players: k.players, paused: k.paused, autoCut: k.autoCut, revokedAt: k.revokedAt,
+    perDay: k.perDay, hypixelCap: k.hypixelCap, lastUsedAt: k.lastUsedAt, today: k.today, days: k.days,
+    week: k.days.reduce((a, d) => ({ req: a.req + (d.req || 0), hypixel: a.hypixel + (d.hypixel || 0) }), { req: 0, hypixel: 0 }),
+    journal: apiKeys.journal(k.id).slice(0, 15),
+  }));
   res.set('Cache-Control', 'no-store').json(s);
 });
 // Посещения, ошибки, тревоги и почта — блоки на странице «Сервер»
-app.get('/api/admin/monitor', auth.requireServerView, (req, res) => {
+const VISIT_KEYS = ['today', 'yesterday', 'week', 'month', 'quarter', 'prev', 'days', 'geo'];
+app.get('/api/admin/monitor', need('server.visits', 'server.errors'), (req, res) => {
   const m = { ...monitor.summary(), geo: geo.info() };
-  // Блок почты (адрес, способ отправки) и тревоги — только владельцу
-  if (viewerOnly(req)) { delete m.mail; delete m.discord; m.alerts = []; m.viewer = true; }
+  if (notOwner(req)) {
+    // Блок почты (адрес, способ отправки) и тревоги — только владельцу
+    delete m.mail; delete m.discord; m.alerts = []; m.viewer = true;
+    if (!auth.can(req, 'server.visits')) for (const k of VISIT_KEYS) delete m[k];
+    if (!auth.can(req, 'server.errors')) m.errors = [];
+    m.canResolve = auth.can(req, 'server.errors.resolve');
+  } else m.canResolve = true;
   res.set('Cache-Control', 'no-store').json(m);
 });
-app.get('/api/admin/monitor/day/:day', auth.requireServerView, (req, res) => {
+app.get('/api/admin/monitor/day/:day', need('server.visits'), (req, res) => {
   const d = monitor.dayStatsOf(req.params.day);
   res.set('Cache-Control', 'no-store');
   return d ? res.json(d) : res.status(404).json({ error: 'Нет такого дня' });
 });
-app.post('/api/admin/monitor/resolve', auth.requireAdmin, express.json({ limit: '1kb' }), (req, res) => res.json({ ok: monitor.resolve(String(req.body?.fp || '')) }));
+app.post('/api/admin/monitor/resolve', need('server.errors.resolve'), express.json({ limit: '1kb' }), (req, res) => res.json({ ok: monitor.resolve(String(req.body?.fp || '')) }));
 app.post('/api/admin/monitor/test-mail', auth.requireAdmin, async (req, res) => {
   if (!mailerInfo().configured) return res.json({ ok: false, error: 'Почта не настроена: впиши в .env SMTP_USER и SMTP_PASS (или RESEND_API_KEY, или MAIL_DOMAIN)' });
   try {
@@ -815,7 +923,7 @@ mountFactsRoutes(app, { express, requireAdmin: auth.requireAdmin, layer: factsLa
 mountPlanGraph(app, {
   express, requireAdmin: auth.requireAdmin, requireEditor: auth.requirePlanEditor, graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
 });
-mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
+mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, need, isOwner: isOwnerReq, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
   res.json(await testDiscordAlert());
 });
@@ -1268,8 +1376,12 @@ async function main() {
   loop(async () => { await refreshEndedAuctions(); }, 60_000, 'продажи AH');
   loop(refreshMayor, 5 * 60_000, 'мэр');
   // Справочник: проверка раз в 30 минут, сборка — когда прошли сутки (первая — через 3 минуты после старта, когда NEU уже загружен)
-  // Новости Hypixel: раз в 30 минут смотрим, пора ли проверять вики (сама проверка — раз в 3 часа)
-  setTimeout(() => loop(async () => { await hypixelNewsJob.tick(); }, 30 * 60_000, 'новости Hypixel'), 5 * 60_000).unref?.();
+  // Слежение за Hypixel — один процесс раз в 15 минут: новые посты на вики (пересказ — ключом или Claude по расписанию)
+  // и данные Hypixel (lastUpdated предметов): обновились — справочник пересобирается сразу. «Что затронуто» считается по свежему справочнику.
+  setTimeout(() => loop(async () => {
+    await hypixelNewsJob.check().catch(() => null);
+    await catalogJob.checkHypixel().catch(e => console.warn('[слежение Hypixel] данные:', e.message));
+  }, 15 * 60_000, 'слежение Hypixel'), 5 * 60_000).unref?.();
   // Официальный пак Hypixel SkyBlock (иконки новых предметов): проверка выкладки раз в 6 часов, новая — скачивается сама.
   // Первая проверка через минуту после старта; PACK_SYNC=0 выключает (например, на ПК без сети).
   if (process.env.PACK_SYNC !== '0') setTimeout(() => loop(async () => {

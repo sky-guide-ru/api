@@ -14,11 +14,12 @@ info:
     **Данные игроков** (`/v1/players/...` и `/v1/compare`) — только собственным клиентам Sky Guide (бот и мод самого
     сайта): ключ в заголовке `X-API-Key` с отметкой «данные игроков», её ставит только владелец сайта. Сторонним
     разработчикам такие ключи не выдаются: правила API Hypixel запрещают передавать данные их API другим.
-    Ключ без отметки получает на этих ручках 403 `NO_SCOPE`. Ключи выдаёт владелец сайта, у каждого свой лимит в минуту.
+    Ключ без отметки получает на этих ручках 403 `NO_SCOPE`. Ключи получают только официальные продукты и
+    сервисы Sky Guide, в том числе от доверенных разработчиков с одобрения сайта; у каждого свой лимит, ключ можно отозвать.
 
     **Условия** ([API и правила](https://sky-guide.ru/api-terms), [API terms](https://sky-guide.ru/en/api-terms)):
     рядом с данными — видимая подпись «Данные: Sky Guide» со ссылкой на https://sky-guide.ru; нельзя перепродавать
-    данные и доступ; платные функции на основе API — только с разрешения владельца; за нарушения ключ отзывается.
+    данные и доступ; платные функции на основе API — только с разрешения владельца; за нарушения доступ может быть ограничен.
     Каждый ответ несёт заголовки `X-Attribution` и `Link: </api-terms>; rel="terms-of-service"`.
 
     **Язык.** По умолчанию русский; английский — `?lang=en` или заголовок `X-Lang: en`.
@@ -1067,6 +1068,48 @@ paths:
         '429': { $ref: '#/components/responses/Rate' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /v1/players/{name}/profiles/{profile}/route:
+    get:
+      tags: [Игроки]
+      operationId: getPlayerRoute
+      summary: Новый расчёт «Что делать» (пробный)
+      description: >-
+        Расчёт на графе справочника: направления на выбор (группы гайдов; одно за раз), шаги по выбранному направлению
+        с «зачем / откуда / как», цели «пока не по силам» с причиной и дополнительные занятия. Пробная ручка: страница сайта
+        пока показывает прежний план (`/plan`), формат ответа может меняться. У шага-вещи дороже свободных монет `cost` пуст, цена покупки в `buyPrice`. У шага-вещи поле `obtain` — «как выполнить» по шагам:
+        `{ kind, title, steps[], place { name, island, coords, warp }, total }` (тот же разбор, что `/v1/items/{id}/obtain`, или шаг квеста из справочника).
+        Поле `slayers` — готовность к боссам Slayer по тирам: `{ key, name, level, rule { arrows, ferocityMult, note, src }, tiers[{ tier, open, verdict, kills, attempts, weapon, weaponKind, armor, pet, ttk, survive, lack }] }`;
+        `rule` — какой урон принимает босс (факты справочника со ссылкой на вики).
+      security: [{ ApiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Nick'
+        - $ref: '#/components/parameters/Profile'
+        - name: focus
+          in: query
+          description: Направление (id из поля directions, например combat или mining). Без него шагов нет, только выбор
+          schema: { type: string }
+        - name: style
+          in: query
+          description: Как добывать вещи. В профилях без рынка всегда farm
+          schema: { type: string, enum: [auto, buy, farm], default: auto }
+        - name: max
+          in: query
+          description: Сколько шагов отдать
+          schema: { type: integer, minimum: 1, maximum: 12 }
+        - $ref: '#/components/parameters/Lang'
+      responses:
+        '200':
+          description: Направления, шаги и занятия
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NoKey' }
+        '403': { $ref: '#/components/responses/BadKey' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/Rate' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /v1/players/{name}/profiles/{profile}/plan:
     get:
       tags: [Игроки]
@@ -1757,7 +1800,7 @@ components:
       type: apiKey
       in: header
       name: X-API-Key
-      description: Ключ вида `sg_xxxxxxxxxx_…`. Выдаёт владелец сайта. Данные игроков — только ключам с отметкой «данные игроков» (собственные клиенты Sky Guide).
+      description: Ключ вида `sg_xxxxxxxxxx_…` — только для официальных продуктов и сервисов Sky Guide. Данные игроков — только ключам с отметкой «данные игроков» (собственные клиенты Sky Guide).
 
   headers:
     RateLimit:

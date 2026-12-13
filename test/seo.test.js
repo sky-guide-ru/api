@@ -194,3 +194,11 @@ test('all sitemap routes resolve in both languages with reciprocal canonical/hre
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('llms.txt и llms-full.txt на английском: ссылки на /en/, заголовки и описания переведены', () => {
+  const ru = seo.llms(O), en = seo.llms(O, 'en'), full = seo.llmsFull(O, 'en');
+  assert.ok(en.includes(`${O}/en/guides/fishing`) && en.includes('## Guides') && en.includes(`${O}/llms.txt`));
+  assert.ok(ru.includes(`${O}/en/llms.txt`) && ru.includes('## Гайды'), 'русская версия осталась русской и ссылается на английскую');
+  assert.ok(!/[А-Яа-яЁё]/.test(en.replace('Русская версия', '')), 'в английском оглавлении нет русского текста');
+  assert.ok(full.includes(`URL: ${O}/en/guides/fishing`) && full.length > 10_000);
+});

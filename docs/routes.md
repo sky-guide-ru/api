@@ -38,9 +38,8 @@
 - `GET /api/my-items`
 - `GET /api/news`
 - `GET /api/news/latest`
-- `GET /api/packs`
-- `GET /api/packs/probe/:id`
 - `GET /api/part/:name`
+- `GET /api/route`
 - `GET /api/player-skin/:uuid`
 - `GET /api/players/stats`
 - `GET /api/quotes`
@@ -60,7 +59,6 @@
 - `POST /api/feedback`
 - `POST /api/hero-bg`
 - `POST /api/icons`
-- `POST /api/packs/reload`
 - `POST /api/refresh`
 - `POST /api/rift/marks`
 - `POST /api/t`
@@ -73,6 +71,7 @@
 - `GET /api/admin/feedback/:id/shot`
 - `GET /api/admin/hypixel-key`
 - `GET /api/admin/hypixel-news`
+- `GET /api/admin/hypixel-news/queue`
 - `GET /api/admin/leaderboard/removed`
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
@@ -83,7 +82,9 @@
 - `GET /api/admin/plan-graph`
 - `GET /api/admin/plan-graph/history`
 - `GET /api/admin/status`
+- `GET /api/admin/surveys`
 - `POST /api/admin/catalog/rebuild`
+- `POST /api/admin/catalog/review/:key/:act`
 - `POST /api/admin/discord/feature/:id/channel`
 - `POST /api/admin/discord/feature/:id/roles`
 - `POST /api/admin/discord/test`
@@ -93,7 +94,9 @@
 - `POST /api/admin/feedback/:id/status`
 - `POST /api/admin/hypixel-news/:id/draft`
 - `POST /api/admin/hypixel-news/:id/publish`
+- `POST /api/admin/hypixel-news/:id/review/:rid/:act`
 - `POST /api/admin/hypixel-news/:id/skip`
+- `POST /api/admin/hypixel-news/:id/submit`
 - `POST /api/admin/hypixel-news/:id/unpublish`
 - `POST /api/admin/hypixel-news/check`
 - `POST /api/admin/monitor/resolve`
@@ -110,6 +113,8 @@
 - `PUT /api/admin/hypixel-news/:id`
 - `PUT /api/admin/facts`
 - `PUT /api/admin/plan-graph`
+- `PUT /api/admin/hypixel-news/ai`
+- `PUT /api/admin/surveys`
 
 ## /api/docs
 
@@ -125,6 +130,7 @@
 - `GET /api/greenhouse/profit`
 - `POST /api/greenhouse/check`
 - `POST /api/greenhouse/plan`
+- `POST /api/greenhouse/stages`
 - `POST /api/greenhouse/state`
 
 ## /api/item
@@ -171,6 +177,12 @@
 - `GET /api/market/trend/:id`
 - `POST /api/market/sessions`
 - `POST /api/market/settings`
+
+## /api/packs
+
+- `GET /api/packs`
+- `GET /api/packs/probe/:id`
+- `POST /api/packs/reload`
 
 ## /api/progress-survey
 
@@ -246,6 +258,7 @@
 - `GET /v1/players/:name/profiles/:profile/networth`
 - `GET /v1/players/:name/profiles/:profile/pets`
 - `GET /v1/players/:name/profiles/:profile/plan`
+- `GET /v1/players/:name/profiles/:profile/route`
 - `GET /v1/players/:name/profiles/:profile/progress`
 - `GET /v1/players/:name/profiles/:profile/sacks`
 - `GET /v1/players/:name/profiles/:profile/summary`
@@ -274,11 +287,15 @@
 ## Вход и аккаунт
 
 - `GET /account`
+- `GET /account-fonts/:file`
 - `GET /login`
 - `GET /logout`
 - `POST /account/api-keys`
+- `POST /account/api-keys/limit`
+- `POST /account/api-keys/pause`
 - `POST /account/api-keys/players`
 - `POST /account/api-keys/revoke`
+- `POST /account/claude/revoke`
 - `POST /account/logout-all`
 - `POST /account/password`
 - `POST /account/players/roles`
@@ -294,7 +311,12 @@
 
 ## Страницы и файлы
 
+- `DELETE /mcp`
 - `GET /`
+- `GET /.well-known/oauth-authorization-server`
+- `GET /.well-known/oauth-authorization-server/mcp`
+- `GET /.well-known/oauth-protected-resource`
+- `GET /.well-known/oauth-protected-resource/mcp`
 - `GET /<INDEXNOW_KEY>.txt`
 - `GET /^\/(?!api).*/`
 - `GET /^\/en$/`
@@ -312,6 +334,8 @@
 - `GET /en/discord`
 - `GET /en/guides/accessories`
 - `GET /en/legal`
+- `GET /en/llms-full.txt`
+- `GET /en/llms.txt`
 - `GET /en/privacy`
 - `GET /en/terms`
 - `GET /favicon.svg`
@@ -321,6 +345,8 @@
 - `GET /legal`
 - `GET /llms-full.txt`
 - `GET /llms.txt`
+- `GET /mcp`
+- `GET /oauth/authorize`
 - `GET /og-en.png`
 - `GET /og.png`
 - `GET /privacy`
@@ -328,3 +354,8 @@
 - `GET /sitemap.xml`
 - `GET /terms`
 - `POST /discord/interactions`
+- `POST /mcp`
+- `POST /oauth/authorize`
+- `POST /oauth/register`
+- `POST /oauth/revoke`
+- `POST /oauth/token`

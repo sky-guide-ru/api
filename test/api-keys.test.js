@@ -19,7 +19,7 @@ test('ключ: в файле только хеш, проверка, отзыв'
   const disk = fs.readFileSync(path.join(dir, 'api-keys.json'), 'utf8');
   assert.ok(!disk.includes(k.key.split('_').slice(2).join('_')), 'секрет ключа не лежит на диске');
   assert.equal(JSON.parse(disk).keys[0].hash.length, 64);
-  assert.deepEqual(keys.check(k.key), { ok: true, key: { id: k.id, name: 'Бот Discord', perMin: 30, players: false } }, 'данные игроков по умолчанию закрыты');
+  assert.deepEqual(keys.check(k.key), { ok: true, key: { id: k.id, name: 'Бот Discord', perMin: 30, players: false, perDay: null, todayReq: 1 } }, 'данные игроков по умолчанию закрыты');
   assert.equal(keys.setPlayers(k.id, true).players, true);
   assert.equal(keys.check(k.key).key.players, true);
   keys.setPlayers(k.id, false);
@@ -107,4 +107,62 @@ test('владелец выдаёт ключ на /account (виден один 
     await formPost(base, '/account/api-keys/revoke', { id }, { cookie });
     assert.equal(apiKeys.check(key).code, 'REVOKED');
   } finally { srv.close(); }
+});
+
+test('ключ: журнал последних запросов и смена лимита', async () => {
+  const { createKeyStore } = await import('../src/v1/keys.js');
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const store = createKeyStore({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'sb-keys-j-')) });
+  const k = store.create({ name: 'Бот друга', players: true });
+  for (let i = 0; i < 60; i++) store.note(k.id, { path: `/v1/x/${i}`, status: 200, ms: 3 });
+  store.note('nope', { path: '/v1/y', status: 200 });
+  const j = store.journal(k.id);
+  assert.equal(j.length, 50);
+  assert.equal(j[0].path, '/v1/x/59');
+  assert.deepEqual(store.journal('nope'), []);
+  assert.equal(store.setLimit(k.id, 30).perMin, 30);
+  assert.equal(store.check(k.key).key.perMin, 30);
+  assert.throws(() => store.setLimit('nope', 5));
+});
+
+test('ключ: пауза, лимит на сутки, автоотключение данных игроков при перерасходе Hypixel', () => {
+  const dir = tmp();
+  let t = Date.UTC(2026, 11, 12, 10), cut = null;
+  const keys = createKeyStore({ dataDir: dir, clock: () => t, onCut: (k, n) => { cut = { k, n }; } });
+  const k = keys.create({ name: 'Бот друга', who: 'Друг', perMin: 60, players: true, perDay: 3, hypixelCap: 2 });
+  const p = keys.list().find(x => x.id === k.id);
+  assert.equal(p.who, 'Друг');
+  assert.equal(p.perDay, 3);
+  assert.equal(p.hypixelCap, 2);
+  assert.equal(keys.check(k.key).key.todayReq, 1);
+  // пауза: ключ не работает, включение — той же кнопкой
+  keys.setPaused(k.id, true);
+  assert.equal(keys.check(k.key).code, 'PAUSED');
+  keys.setPaused(k.id, false);
+  assert.equal(keys.check(k.key).ok, true);
+  assert.throws(() => keys.setPaused('nope', true), /Нет такого ключа/);
+  // перерасход Hypixel: после cap данные игроков закрываются сами, владельцу тревога
+  assert.equal(keys.hypixel(k.id), false);
+  assert.equal(keys.hypixel(k.id), false);
+  assert.equal(keys.hypixel(k.id), true);
+  assert.equal(cut.n, 3);
+  assert.equal(cut.k.id, k.id);
+  assert.equal(keys.check(k.key).key.players, false);
+  const after = keys.list().find(x => x.id === k.id);
+  assert.equal(after.autoCut.cap, 2);
+  assert.equal(after.today.hypixel, 3);
+  // владелец открыл снова — отметка снимается
+  keys.setPlayers(k.id, true);
+  assert.equal(keys.list().find(x => x.id === k.id).autoCut, null);
+  // новые сутки — счётчики с нуля, история сохраняется
+  t += 86400_000;
+  assert.equal(keys.check(k.key).key.todayReq, 1);
+  keys.flush();
+  const again = createKeyStore({ dataDir: dir, clock: () => t }).list().find(x => x.id === k.id);
+  assert.ok(again.days.length >= 2, 'история по дням на диске');
+  // смена лимитов без перевыдачи
+  keys.setLimit(k.id, 30, { perDay: '', hypixelCap: 500 });
+  const l = keys.list().find(x => x.id === k.id);
+  assert.equal(l.perDay, null);
+  assert.equal(l.hypixelCap, 500);
 });

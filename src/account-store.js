@@ -46,11 +46,19 @@ export function createAccountStore({ file = null, clock = Date.now } = {}) {
       const existing = data.accounts[user.id];
       // Relinking must not silently switch the owner of saved data or invalidate another Discord identity.
       if ((existing && existing.uuid !== uuid) || Object.entries(data.accounts).some(([id, a]) => id !== user.id && a.uuid === uuid)) return null;
-      const account = { discordId: user.id, username: String(user.username).slice(0, 80), uuid, name: mc.name, ...(existing?.roles?.length ? { roles: existing.roles } : {}) };
+      // firstAt — первый вход на сайт (у записей до 13.12.2026 его нет: тогда дата не записывалась), lastAt — последний вход
+      const firstAt = existing ? existing.firstAt : clock();
+      const account = { discordId: user.id, username: String(user.username).slice(0, 80), uuid, name: mc.name, ...(existing?.roles?.length ? { roles: existing.roles } : {}), ...(firstAt ? { firstAt } : {}), lastAt: clock() };
       data.accounts[user.id] = account; db.set(data); return account;
     },
     /** Все, кто входил через Discord: для страницы «Аккаунт» владельца (выдача ролей) */
-    list() { return Object.values(db.get().accounts).map(a => ({ discordId: a.discordId, username: a.username, name: a.name, roles: [...(a.roles || [])] })); },
+    list() {
+      // Последний вход для старых записей без lastAt — по самой свежей живой сессии (сессия живёт 30 дней с момента входа)
+      const sessionAt = {};
+      for (const s of Object.values(db.get().sessions)) sessionAt[s.discordId] = Math.max(sessionAt[s.discordId] || 0, s.expires - 30 * 86400_000);
+      return Object.values(db.get().accounts).map(a => ({ discordId: a.discordId, username: a.username, name: a.name, uuid: a.uuid, roles: [...(a.roles || [])],
+        firstAt: a.firstAt || null, lastAt: a.lastAt || sessionAt[a.discordId] || null }));
+    },
     setRoles(discordId, roles) {
       const data = copy(), a = data.accounts[discordId];
       if (!a) return null;

@@ -5,7 +5,7 @@
 // гайды собираются как для гостя без профиля, рейтинг и сравнение отдают только общее описание.
 import { SECTIONS, HOME, GUIDE_DESCRIPTIONS, ITEM_SKIP, ITEM_THIN, WIKI_LINK_GROUPS, SITE_NAME } from './pages.js';
 import { plainNews } from '@sky-guide/core/news/links.js';
-import { getTranslator } from '@sky-guide/core/i18n/lang.js';
+import { getTranslator, inLang, translateDeep } from '@sky-guide/core/i18n/lang.js';
 import { esc, publicSections, sectionHtml, sectionMd, itemParts } from './render.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
 
@@ -167,7 +167,7 @@ export function createSeo(deps) {
       const path = itemPath(it.id);
       const en = lang === 'en';
       const lore = (en && deps.items.loreEn?.(it.id)) || deps.items.lore(it.id);
-      const { name, html, description } = itemParts(it, lore, deps.priceOf?.(it.id) || 0, lang);
+      const { name, html, description, facts } = itemParts(it, lore, deps.priceOf?.(it.id) || 0, lang);
       // Связанные предметы: из чего крафтится, что из него делают, соседи по линейке — так карточки ссылаются друг на друга
       const related = itemLinks([...(it.whereToGet || []).flatMap(w => (w.cost || []).map(c => c.id)), ...(it.upgradesFrom || []), ...(it.upgradesTo || []), ...(it.family || []), ...(it.usedIn || [])]
         .filter(id => id !== it.id), en, ITEM_RELATED_LINKS);
@@ -175,7 +175,12 @@ export function createSeo(deps) {
         noindex: !indexable().ids.has(it.id),
         path, page: 'wiki', item: it.id, title: tx`${name} — ${(it.categoryRu || 'предмет').toLowerCase()} в Hypixel SkyBlock: как получить и цена`, description, ogType: 'article',
         body: tx`<article>${html}${related ? `<h2>${en ? 'Related items' : 'Связанные предметы'}</h2>${related}` : ''}</article>${nav()}`,
-        jsonld: [{ '@type': 'WebPage', name, description, inLanguage: en ? 'en' : 'ru', url: path }, crumbs([['Главная', '/'], ['Вики', '/wiki'], [name, path]])],
+        jsonld: [{
+          '@type': 'WebPage', name, description, inLanguage: en ? 'en' : 'ru', url: path, isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: '/' },
+          about: { '@type': 'VideoGame', name: 'Hypixel SkyBlock' },
+          mainEntity: { '@type': 'Thing', name: it.nameEn, ...(it.nameRu && it.nameRu !== it.nameEn && !en ? { alternateName: it.nameRu } : {}), description,
+            additionalProperty: facts.map(([k, v]) => ({ '@type': 'PropertyValue', name: k, value: v })) },
+        }, crumbs([['Главная', '/'], ['Вики', '/wiki'], [name, path]])],
       };
     }
     return null;
@@ -218,27 +223,45 @@ export function createSeo(deps) {
     return tx`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${rows.join('\n')}\n</urlset>\n`;
   }
 
-  function llms(origin) {
+  // Английская версия llms.txt: те же гайды, переведённые словарём core (как страницы /en/), ссылки ведут на /en/…
+  let enCache = { src: null, guides: [] };
+  const guidesEn = () => {
+    const src = guides();
+    if (enCache.src !== src) enCache = { src, guides: inLang('en', () => translateDeep(src)) };
+    return enCache.guides;
+  };
+  const langKit = (origin, lang) => {
+    const en = lang === 'en', t = getTranslator();
+    return { en, base: en ? `${origin}/en` : origin, T: x => (en ? t.tr(x) : x), h: (ru, eng) => (en ? eng : ru), list: en ? guidesEn() : guides() };
+  };
+
+  function llms(origin, lang = 'ru') {
+    const { en, base, T, h, list } = langKit(origin, lang);
     return [
-      tx`# ${SITE_NAME} — ${HOME.h1}`, '',
-      tx`> ${HOME.description}`, '',
-      ...HOME.intro, '',
-      '## Разделы', '',
-      ...SECTIONS.map(s => `- [${s.h1}](${origin}${s.path}): ${s.description}`), '',
-      '## Гайды', '',
-      ...guides().map(g => `- [${g.title}](${origin}/guides/${g.id}): ${guideDesc(g)}`), '',
-      '## Предметы', '',
-      tx`- Карточка любого предмета: ${origin}/item/<SkyBlock ID>, например [Hyperion](${origin}/item/HYPERION) — русское описание, характеристики, как получить и цена.`,
-      tx`- Все адреса: ${origin}/sitemap.xml`, '',
-      '## Полный текст', '',
-      tx`- [Все гайды одним файлом](${origin}/llms-full.txt)`, '',
+      `# ${SITE_NAME} — ${T(HOME.h1)}`, '',
+      `> ${T(HOME.description)}`, '',
+      ...HOME.intro.map(T), '',
+      h('## Разделы', '## Sections'), '',
+      ...SECTIONS.map(s => `- [${T(s.h1)}](${base}${s.path}): ${T(s.description)}`), '',
+      h('## Гайды', '## Guides'), '',
+      ...list.map(g => `- [${g.title}](${base}/guides/${g.id}): ${T(guideDesc(g))}`), '',
+      h('## Предметы', '## Items'), '',
+      en ? `- Any item page: ${base}/item/<SkyBlock ID>, for example [Hyperion](${base}/item/HYPERION) — in-game description, stats, how to get it and current price.`
+        : tx`- Карточка любого предмета: ${origin}/item/<SkyBlock ID>, например [Hyperion](${origin}/item/HYPERION) — русское описание, характеристики, как получить и цена.`,
+      h(tx`- Все адреса: ${origin}/sitemap.xml`, `- All URLs: ${origin}/sitemap.xml`), '',
+      h('## Полный текст', '## Full text'), '',
+      en ? `- [All guides in one file](${base}/llms-full.txt)` : tx`- [Все гайды одним файлом](${origin}/llms-full.txt)`,
+      en ? `- [Русская версия](${origin}/llms.txt)` : `- [English version](${origin}/en/llms.txt)`, '',
     ].join('\n');
   }
 
-  function llmsFull(origin) {
-    const parts = [tx`# ${SITE_NAME}: все гайды по Hypixel SkyBlock на русском`, '', tx`> Источник: ${origin}/guides. Названия предметов, NPC и мест — по-английски, как в игре.`, ''];
-    for (const g of guides()) {
-      parts.push(`## ${g.title}`, '', tx`Адрес: ${origin}/guides/${g.id}`, '', guideDesc(g), '');
+  function llmsFull(origin, lang = 'ru') {
+    const { en, base, T, list } = langKit(origin, lang);
+    const parts = en
+      ? [`# ${SITE_NAME}: all Hypixel SkyBlock guides`, '', `> Source: ${base}/guides. Item, NPC and place names are as in the game.`, '']
+      : [tx`# ${SITE_NAME}: все гайды по Hypixel SkyBlock на русском`, '', tx`> Источник: ${origin}/guides. Названия предметов, NPC и мест — по-английски, как в игре.`, ''];
+    for (const g of list) {
+      parts.push(`## ${g.title}`, '', en ? `URL: ${base}/guides/${g.id}` : tx`Адрес: ${origin}/guides/${g.id}`, '', T(guideDesc(g)), '');
       for (const s of publicSections(g)) { const md = sectionMd(s); if (md) parts.push(md, ''); }
     }
     return parts.join('\n');

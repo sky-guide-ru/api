@@ -18,11 +18,11 @@ const body = (title, top) => ({ title, lead: 'Правки теста.', top, se
 const reply = j => ({ stop_reason: 'end_turn', model: 'm', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify(j) }] });
 const good = { skyblock: true, stage: 'alpha', ru: body('Pet Growth: быстрее', ['Cretan Urn: +30 вместо +22,5.']), en: body('Pet Growth: faster', ['Cretan Urn: +30, was +22.5.']) };
 
-function make({ answer = good, ai = true } = {}) {
+function make({ answer = good, ai = true, autoPublish = false, extra = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-hn-'));
   let now = Date.UTC(2026, 11, 6), calls = 0;
   const client = { messages: { create: async () => { calls++; return reply(answer); } } };
-  const mk = () => createHypixelNewsJob({ dataDir: dir, fetchJson, client: async () => (ai ? client : null), pages: () => [{ path: 'guides/taming', title: 'гайд Taming' }], clock: () => now, log: () => {} });
+  const mk = () => createHypixelNewsJob({ dataDir: dir, fetchJson, client: async () => (ai ? client : null), pages: () => [{ path: 'guides/taming', title: 'гайд Taming' }], clock: () => now, log: () => {}, autoPublish, ...extra });
   return { job: mk(), mk, dir, calls: () => calls, tick: ms => { now += ms; } };
 }
 
@@ -95,4 +95,34 @@ test('адреса: только владельцу; публикация вид
     assert.equal((await call('POST', `/api/admin/hypixel-news/${id}/skip`)).json.post.status, 'skipped');
     assert.equal((await call('POST', '/api/admin/hypixel-news/nope/publish')).status, 404);
   } finally { srv.close(); }
+});
+
+test('пересказ без замечаний выходит сам, с замечаниями ждёт кнопки', async () => {
+  const a = make({ autoPublish: true });
+  await a.job.check();
+  const p = (await a.job.status()).posts[0];
+  assert.equal(p.status, 'published');
+  assert.equal(p.autoPublished, true);
+  const b = make({ autoPublish: true, answer: { ...good, ru: body('Pet Growth', ['Cretan Urn: +35.']) } });
+  await b.job.check();
+  assert.equal((await b.job.status()).posts[0].status, 'draft');
+});
+
+test('Claude по расписанию: без ключа пост в очереди, пересказ приходит через submit; сводка «что затронуто» у поста', async () => {
+  const { job } = make({ ai: true, autoPublish: true, extra: { touched: p => ({ have: [{ id: 'CRETAN_URN', name: 'Cretan Urn' }], missing: [], guides: [] }), review: () => [{ id: 'CRETAN_URN|stats|x', status: 'unchecked' }] } });
+  job.setAi('schedule');
+  await job.check();
+  let s = await job.status();
+  assert.equal(s.aiMode, 'schedule');
+  assert.equal(s.waitingClaude, 1, 'ключ есть, но режим «по расписанию» — сервер сам не пишет');
+  assert.equal(s.posts[0].touched.have[0].id, 'CRETAN_URN');
+  assert.equal(s.posts[0].review.length, 1);
+  const q = job.queue();
+  assert.equal(q.length, 1);
+  assert.match(q[0].text, /Cretan Urn/);
+  assert.throws(() => job.submit(q[0].id, { ru: '' }), /Пустой пересказ/);
+  const p = job.submit(q[0].id, { ru: '# Pet Growth: быстрее\nПравки теста.\n- Cretan Urn: +30 вместо +22,5.', en: '# Pet Growth: faster\nTest changes.\n- Cretan Urn: +30, was +22.5.', stage: 'alpha' });
+  assert.equal(p.status, 'published');
+  assert.equal(job.queue().length, 0);
+  assert.throws(() => job.setAi('x'), /key или schedule/);
 });

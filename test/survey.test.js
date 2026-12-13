@@ -96,3 +96,33 @@ test('опрос один для RU и EN: ответы общие, язык а�
   assert.match(csv[0], /Язык/);
   assert.ok(csv.slice(1).some(l => l.split(',')[2] === 'en'));
 });
+
+test('выключатели опросов: выключенный опрос не показывается и не принимает ответы, владелец переключает', async () => {
+  const { createSurveySwitches, mountSurveySwitchRoutes } = await import('../src/survey/switches.js');
+  const { createSurveyStore, mountSurveyRoutes } = await import('../src/survey/index.js');
+  const expressM = (await import('express')).default;
+  const app = expressM();
+  let admin = false;
+  app.use((req, _res, next) => { req.sbGuest = !admin; next(); });
+  const switches = createSurveySwitches(null);
+  const store = createSurveyStore(null);
+  const only = (req, res, next) => (admin ? next() : res.status(403).json({ error: 'нет' }));
+  mountSurveyRoutes(app, { express: expressM, store, requireAdmin: only, isOn: () => switches.on('advisor') });
+  mountSurveySwitchRoutes(app, { express: expressM, switches, counts: { advisor: () => store.count() }, canView: only, canManage: only });
+  const srv = app.listen(0);
+  const url = p => `http://localhost:${srv.address().port}${p}`;
+  const put = body => fetch(url('/api/admin/surveys'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    assert.deepEqual(await (await fetch(url('/api/survey?brief=1'))).json().then(j => j.off), false);
+    assert.equal((await put({ id: 'advisor', on: false })).status, 403, 'гость не переключает');
+    admin = true;
+    const r = await (await put({ id: 'advisor', on: false })).json();
+    assert.equal(r.surveys.find(s => s.id === 'advisor').on, false);
+    assert.equal(r.surveys.find(s => s.id === 'progress').on, true);
+    assert.equal((await put({ id: 'nope', on: false })).status, 400);
+    admin = false;
+    assert.equal((await (await fetch(url('/api/survey?brief=1'))).json()).off, true);
+    const ans = await fetch(url('/api/survey/answer'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q: 'x', answer: 'y' }) });
+    assert.equal(ans.status, 403);
+  } finally { srv.close(); }
+});

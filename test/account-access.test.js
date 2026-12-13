@@ -40,6 +40,11 @@ for (const hidden of [false, true]) test(`real server checks UUID before grantin
     const write = await fetch(`${base}/api/collectibles/marks`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'fairy', id: 'hub:1,2,3', value: true }) });
     assert.equal(write.status, 403);
     assert.equal((await fetch(`${base}/v1/account/discord/settings`, { headers: { cookie } })).status, 403);
+    // Игрок из Discord страницу /account не видит вовсе (там люди, роли, ключи) — его уводит на главную
+    const account = await fetch(`${base}/account`, { headers: { cookie }, redirect: 'manual' });
+    assert.equal(account.status, 303); assert.equal(account.headers.get('location'), '/');
+    const me = await (await fetch(`${base}/api/me`, { headers: { cookie } })).json();
+    assert.equal(me.admin, false); assert.deepEqual(me.users, []); assert.deepEqual(me.perms, []); assert.equal(me.advisor, false);
   } finally {
     child.kill(); await new Promise(resolve => { if (child.exitCode != null) resolve(); else child.once('exit', resolve); });
     fs.rmSync(dataDir, { recursive: true, force: true });

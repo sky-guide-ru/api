@@ -160,7 +160,7 @@ export function apiTermsEn(env) {
   return `
 <p>Sky Guide has a public API at <code>/v1</code>, documented at <a href="/api/docs/">/api/docs</a>. By using it you agree to these terms and to the site's <a href="/en/terms">terms of use</a>.</p>
 <h2>1. What is open</h2>
-<p>Items, search, Bazaar and auction prices, price trends, flips, the calendar, leaderboards, guides and news are open without a key, up to 120 requests per minute from one address. A key from the site owner only gives its own rate limit.</p>
+<p>Items, search, Bazaar and auction prices, price trends, flips, the calendar, leaderboards, guides and news are open without a key, up to 120 requests per minute from one address. API keys go only to official Sky Guide products and services, including those run by trusted developers with the site's approval (for example, a Discord bot). Each such product has its own key and rate limit, and the key can be revoked.</p>
 <h2>2. Player data</h2>
 <p>Player profiles and their analysis (<code>/v1/players/…</code>, <code>/v1/compare</code>) are available only to Sky Guide's own clients: the site's own bot and mod. Keys with access to player data are not issued to third-party developers, because the <a href="https://developer.hypixel.net/policies" rel="noopener">Hypixel API Policy</a> forbids passing data from their API on to others.</p>
 <h2>3. Terms</h2>
@@ -169,10 +169,9 @@ export function apiTermsEn(env) {
 <li><b>No reselling.</b> Don't sell the API data or access to it, including through keys, proxies or mirrors.</li>
 <li><b>Paid features</b> built on the API only with the site owner's written permission.</li>
 <li>Don't bypass limits or download the data in bulk, and don't present Sky Guide data as your own.</li>
-<li>A key is personal: don't share it with others.</li>
 </ul>
 <h2>4. Violations</h2>
-<p>For breaking these terms the key is revoked, and requests from the address may be limited. The owner may refuse access without giving a reason.</p>
+<p>For breaking these terms access may be limited, including for requests from the address. The owner may refuse access without giving a reason.</p>
 <h2>5. No warranty</h2>
 <p>The API is provided "as is", without uptime or accuracy guarantees. <code>/v1</code> only gets additions; breaking changes go to <code>/v2</code>. Questions and permission requests: ${mail(op)}.</p>
 `;

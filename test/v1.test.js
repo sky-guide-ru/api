@@ -90,6 +90,7 @@ function makeDeps(over = {}) {
     summary: v => ({ player: v.player, profile: v.member.profileName, profileId: 'p1', gameMode: null, coop: 2, updatedAt: 5, sbLevel: 100, networth: { total: 5 }, purse: 1, bank: null, skillAverage: 30,
       skills: { farming: { name: 'Farming', level: 50, maxLevel: 60, progress: 0.5, xp: 1 } }, slayers: {}, dungeons: { level: 30 }, next: [{ id: 'acc-1', title: 't', cat: 'c' }] }),
     plan: v => ({ player: v.player, profile: 'Apple', updatedAt: 5, steps: v.analysis.roadmap.filter(s => s.priority > 0).map(s => ({ effort: null, items: [], cost: null, payoff: null, needsSaving: false, link: null, ...s })) }),
+    route: (v, q) => ({ player: v.player, profile: 'Apple', updatedAt: 5, focus: q.focus, style: q.style, directions: [{ id: 'combat' }], now: [] }),
     money: v => ({ player: v.player, profile: 'Apple', updatedAt: 5, plan: null, methods: [{ id: 'm', title: 'Farming' }] }),
     accessories: (v, q) => accessoriesView(v, q),
     missing: (v, q) => missingAccessories(v, q, { whereToGet: id => WHERE[id] || [], priceOf: () => 0 }),
@@ -263,6 +264,9 @@ test('данные игроков — только по ключу; неверн
   const one = await get(base, '/v1/players/Steve/profiles/Apple/plan?cat=dungeons&limit=5', '/v1/players/{name}/profiles/{profile}/plan', { headers: h });
   assert.deepEqual(one.body.steps.map(s => s.id), ['dng'], 'фильтр по разделу');
   assert.equal((await get(base, '/v1/players/Steve/profiles/Apple/plan?limit=1', '/v1/players/{name}/profiles/{profile}/plan', { headers: h })).body.steps.length, 1);
+  const route = await get(base, '/v1/players/Steve/profiles/Apple/route?focus=combat&style=farm', '/v1/players/{name}/profiles/{profile}/route', { headers: h });
+  assert.equal(route.body.focus, 'combat'); assert.equal(route.body.style, 'farm'); assert.ok(Array.isArray(route.body.directions));
+  assert.equal((await get(base, '/v1/players/Steve/profiles/Apple/route?style=x', '/v1/players/{name}/profiles/{profile}/route', { headers: h, status: 400 })).body.code, 'BAD_QUERY');
   await get(base, '/v1/players/Steve/profiles/Apple/money', '/v1/players/{name}/profiles/{profile}/money', { headers: h });
 
   // ошибки игрока
@@ -297,6 +301,18 @@ test('лимит ключа в минуту и лимит без ключа с �
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 200);
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 200);
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 429);
+  // лимит на сутки и пауза
+  const day = d.keys.create({ name: 'Бот на сутки', perDay: 1 });
+  const hd = { 'X-API-Key': day.key, 'x-test-ip': '3.3.3.3' };
+  assert.equal((await fetch(`${base}/v1/version`, { headers: hd })).status, 200);
+  const over = await fetch(`${base}/v1/version`, { headers: hd });
+  assert.equal(over.status, 429);
+  assert.equal((await over.json()).code, 'DAILY');
+  d.keys.setPaused(day.id, true);
+  const paused = await fetch(`${base}/v1/version`, { headers: hd });
+  assert.equal(paused.status, 403);
+  assert.equal((await paused.json()).code, 'PAUSED');
+  assert.ok(d.keys.journal(day.id).length >= 2, 'запросы ключа в журнале');
 }));
 
 // ---------- Готовые разборы для бота и мода ----------

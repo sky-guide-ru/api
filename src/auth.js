@@ -15,12 +15,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
+import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
-import { createRoleStore, PERMS, COLORS } from './roles.js';
+import { createRoleStore, PERMS, COLORS, SECTIONS, OWNER_ONLY, permSummary, SERVER_VIEW } from './roles.js';
+
 import { createUserStore, generatePassword, MIN_PASSWORD, validNick, fixNick, cleanPastedPassword } from './users.js';
 import { isEn } from '@sky-guide/core/i18n/lang.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
-import { DEFAULT_KEY_PER_MIN } from './v1/keys.js';
+import { DEFAULT_KEY_PER_MIN, DEFAULT_HYPIXEL_CAP } from './v1/keys.js';
 
 const COOKIE = 'sb_auth';
 const ME_COOKIE = 'sb_me';   // кто вошёл — для интерфейса (не секрет, без него вход не работает)
@@ -55,6 +57,7 @@ function loadSecret(env, dataDir) {
  */
 export function createAuth(env = process.env, o = {}) {
   let publicAccounts = null;
+  let mcpGrants = null; // подключения Claude к /mcp (src/mcp/oauth.js): список и «Отозвать» на /account
   const dataDir = o.dataDir ?? null;
   const clock = o.clock || (() => Date.now());
   const apiKeys = o.apiKeys || null; // ключи /v1 для своих бота и мода (src/v1/keys.js): выдаёт владелец на /account
@@ -127,7 +130,8 @@ export function createAuth(env = process.env, o = {}) {
   }
   // l: 1 — вход с самого ПК без пароля: в интерфейсе «Выйти» там ничего не делает, поэтому его прячем
 // x — права из ролей (для меню и страниц; настоящая проверка всё равно на сервере)
-const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(u.role !== 'admin' && roles.permsOf(u.roles).size ? { x: [...roles.permsOf(u.roles)] } : {}), ...(u.publicAccount ? { u: u.uuid, d: 1 } : {}), ...(local ? { l: 1 } : {}) }));
+const cookiePerms = u => [...roles.permsOf(u.roles)];
+const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.name, r: u.role, p: u.profile || '', ...(u.role !== 'admin' && cookiePerms(u).length ? { x: cookiePerms(u) } : {}), ...(u.publicAccount ? { u: u.uuid, d: 1 } : {}), ...(local ? { l: 1 } : {}) }));
   function loginCookies(req, u) {
     return [cookieParts(req, COOKIE, makeToken(u)), cookieParts(req, ME_COOKIE, meValue(u), { httpOnly: false })];
   }
@@ -143,11 +147,13 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     return null;
   }
   const view = (w) => {
+    // Игроку из Discord по умолчанию ролей нет; права дают только роли, которые выдал владелец («Доверенные» на /account).
+    // Советчик ИИ им всё равно закрыт: лимит расходов есть только у аккаунтов сайта.
     const u = w.u, admin = u.role === 'admin', have = roles.permsOf(u.roles);
     const can = p => admin || have.has(p);
     // viewer — как раньше: смотрит только «Сервер», без советчика
-    return { name: u.name, role: u.role, admin, viewer: !admin && have.has('server.view') && !have.has('advisor.use'),
-      perms: admin ? PERMS.map(p => p.id) : [...have], planEditor: can('plan.edit'), serverView: can('server.view'), advisor: admin || (!u.publicAccount && have.has('advisor.use')),
+    return { name: u.name, role: u.role, admin, viewer: !admin && SERVER_VIEW.some(p => have.has(p)) && !have.has('advisor.use'),
+      perms: admin ? PERMS.map(p => p.id) : [...have], planEditor: can('plan.edit'), serverView: SERVER_VIEW.some(can), advisor: admin || (!u.publicAccount && have.has('advisor.use')),
       roleTags: admin ? [] : roles.list().filter(r => (u.roles || []).includes(r.id)).map(r => ({ name: r.name, color: r.color })), owner: !u.publicAccount && users.isOwner(u.name), ...(u.publicAccount ? { uuid: u.uuid, publicAccount: true } : {}), profile: u.profile || '', dailyUsd: u.dailyUsd ?? null, local: !!w.local, mustChange: !!u.mustChange && !w.local };
   };
 
@@ -167,6 +173,13 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
   const router = express.Router();
   const form = express.urlencoded({ extended: false, limit: '8kb' });
   router.get('/healthz', (req, res) => res.type('text').send('ok'));
+  // Шрифт Onest для серверных страниц (вход, /account): тот же, что на сайте, а не «какой найдётся в системе».
+  // Без него браузер брал локальный Onest/Inter или системный шрифт, и у части людей кириллица (ф, Д) рисовалась чужими знаками.
+  router.get('/account-fonts/:file', (req, res) => {
+    const font = FONT_FILES.get(req.params.file);
+    if (!font) return res.sendStatus(404);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable').type('font/woff2').send(font);
+  });
 
   router.get('/login', (req, res) => {
     const w = whoIs(req);
@@ -305,7 +318,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     res.set('Cache-Control', 'no-store').type('html').send(accountPage({
       me: req.sbUser, must: req.sbUser.mustChange, flash: f || null, next: f?.next || (req.query.next ? safeNext(String(req.query.next)) : ''), hasPassword: !!users.get(req.sbUser.name)?.hash,
       needConsent: !req.sbUser.owner && !users.get(req.sbUser.name)?.consentAt,
-      users: req.sbUser.admin ? users.list() : null, roleList: req.sbUser.admin ? roles.list() : null, players: req.sbUser.admin ? publicAccounts?.list?.() || [] : null, keys: req.sbUser.admin && apiKeys ? apiKeys.list() : null, origin: `${isHttps(req) ? 'https' : 'http'}://${req.headers['x-forwarded-host'] || req.headers.host}`,
+      users: req.sbUser.admin ? users.list() : null, roleList: req.sbUser.admin ? roles.list() : null, players: req.sbUser.admin ? publicAccounts?.list?.() || [] : null, keys: req.sbUser.admin && apiKeys ? apiKeys.list().map(k => ({ ...k, journal: apiKeys.journal(k.id).slice(0, 20) })) : null, claude: mcpGrants && !req.sbUser.mustChange ? mcpGrants.list(req.sbUser.admin ? null : req.sbUser.name) : null, origin: `${isHttps(req) ? 'https' : 'http'}://${req.headers['x-forwarded-host'] || req.headers.host}`,
     }));
   });
 
@@ -424,7 +437,7 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     if (!apiKeys) return back(res, 'Ключи API на этом сервере выключены', 'err');
     try {
       // Данные игроков — только своим клиентам (свой бот, свой мод): галочка по умолчанию снята
-      const k = apiKeys.create({ name: req.body?.name, perMin: req.body?.perMin, players: req.body?.players === '1' });
+      const k = apiKeys.create({ name: req.body?.name, who: req.body?.who, perMin: req.body?.perMin, perDay: req.body?.perDay, hypixelCap: req.body?.hypixelCap, players: req.body?.players === '1' });
       console.log(`[ключи API] владелец выдал ключ ${k.id} «${k.name}»${k.players ? ' с данными игроков' : ''}`);
       back(res, { key: k.key, name: k.name, perMin: k.perMin }, 'apikey');
     } catch (e) { back(res, e.message, 'err'); }
@@ -437,6 +450,21 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
       back(res, k.players ? tx`Ключу «${k.name}» открыты данные игроков` : tx`Ключу «${k.name}» закрыты данные игроков`);
     } catch (e) { back(res, e.message, 'err'); }
   });
+  router.post('/account/api-keys/limit', form, noCross, adminOnly, (req, res) => {
+    if (!apiKeys) return back(res, 'Ключи API на этом сервере выключены', 'err');
+    try {
+      const k = apiKeys.setLimit(req.body?.id, req.body?.perMin, { perDay: req.body?.perDay ?? null, hypixelCap: req.body?.hypixelCap ?? null });
+      back(res, tx`Ключ «${k.name}»: ${k.perMin} в минуту, ${k.perDay ?? '∞'} в сутки, в Hypixel до ${k.hypixelCap} за сутки`);
+    } catch (e) { back(res, e.message, 'err'); }
+  });
+  router.post('/account/api-keys/pause', form, noCross, adminOnly, (req, res) => {
+    if (!apiKeys) return back(res, 'Ключи API на этом сервере выключены', 'err');
+    try {
+      const k = apiKeys.setPaused(req.body?.id, req.body?.on === '1');
+      console.log(`[ключи API] владелец ${k.paused ? 'поставил на паузу' : 'включил'} ключ ${k.id}`);
+      back(res, k.paused ? tx`Ключ «${k.name}» на паузе: запросы с ним не проходят, пока не включишь` : tx`Ключ «${k.name}» снова работает`);
+    } catch (e) { back(res, e.message, 'err'); }
+  });
   router.post('/account/api-keys/revoke', form, noCross, adminOnly, (req, res) => {
     if (!apiKeys) return back(res, 'Ключи API на этом сервере выключены', 'err');
     try {
@@ -446,9 +474,32 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     } catch (e) { back(res, e.message, 'err'); }
   });
 
+  // Коннектор Claude: отозвать подключение — Claude сразу теряет доступ (токены стёрты)
+  router.post('/account/claude/revoke', form, noCross, (req, res) => {
+    if (!mcpGrants) return back(res, 'Коннектор Claude на этом сервере выключен', 'err');
+    try {
+      const g = mcpGrants.revoke(req.body?.id, req.sbUser.admin ? null : req.sbUser.name); // своё — каждый, любое — владелец
+      console.log(`[mcp] владелец отозвал подключение ${g.id}`);
+      back(res, tx`Подключение «${g.name}» отозвано: Claude больше не читает сайт через него`);
+    } catch (e) { back(res, e.message, 'err'); }
+  });
+
   return {
     router, users, events,
     setPublicAccounts(provider) { publicAccounts = provider; },
+    setMcp(grants) { mcpGrants = grants; },
+    /** Права подключения Claude на момент запроса: снимок аккаунта из согласия → { admin, players } или null, если аккаунта больше нет */
+    claudeRights(who) {
+      if (!who?.name) return null;
+      if (who.publicAccount) {
+        const a = publicAccounts?.list?.().find(x => String(x.name || '').toLowerCase() === String(who.name).toLowerCase());
+        return a ? { admin: false, players: roles.permsOf(a.roles).has('claude.players') } : null;
+      }
+      const u = users.get(who.name);
+      if (!u) return null;
+      if (u.role === 'admin') return { admin: true, players: true };
+      return { admin: false, players: roles.permsOf(u.roles).has('claude.players') };
+    },
     identity: req => { const w = whoIs(req); return w ? view(w) : null; },
     /** Откуда брать названия профилей игрока для проверки на /account */
     setProfileLookup(fn) { profileLookup = fn; },
@@ -458,6 +509,10 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
     isOwnerRequest: req => { const w = whoIs(req); return !!w && !w.u.publicAccount && users.isOwner(w.u.name); },
     /** Только для владельца/админа: middleware для опасных /api-маршрутов */
     requireAdmin: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin) ? next() : res.status(403).json({ error: 'Это может только владелец сайта' })),
+    /** Владелец или человек с любым из прав (роль на /account). Гостю — никогда */
+    requirePerm: (...ps) => (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.admin || ps.some(p => req.sbUser.perms?.includes(p))) ? next() : res.status(403).json({ error: 'Это действие открыто только владельцу сайта и тем, кому он выдал право' })),
+    /** Есть ли у запроса право (владелец — всё; гость — ничего) */
+    can: (req, p) => !req.sbGuest && (!req.sbUser || !!req.sbUser.admin || !!req.sbUser.perms?.includes(p)),
     /** Владелец или друг с ролью «просмотр сервера»: только чтение страницы «Сервер» */
     requireServerView: (req, res, next) => (!req.sbGuest && (!req.sbUser || req.sbUser.serverView) ? next() : res.status(403).json({ error: 'Эта страница открыта только владельцу сайта и тем, кому он выдал роль' })),
     /** Владелец или человек с правом «Редактор „Что делать“» (роль на странице /account) */
@@ -475,7 +530,16 @@ const meValue = (u, local = false) => encodeURIComponent(JSON.stringify({ n: u.n
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const head = id => `/api/head/${encodeURIComponent(id || 'MHF_Steve')}?size=64`;
 
-const CSS = `
+// Onest из @fontsource: кириллица и латиница, начертания 400–700 (как на сайте, web/src/styles.css)
+const FONT_DIR = path.dirname(createRequire(import.meta.url).resolve('@fontsource/onest/files/onest-latin-400-normal.woff2'));
+const FONT_RANGES = { cyrillic: 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116', latin: 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD' };
+const FONT_FILES = new Map(); // имя → содержимое: 8 файлов по ~20 КБ читаются один раз при запуске
+const FONT_FACES = Object.entries(FONT_RANGES).flatMap(([sub, range]) => [400, 500, 600, 700].map(w => {
+  const file = `onest-${sub}-${w}-normal.woff2`; FONT_FILES.set(file, fs.readFileSync(path.join(FONT_DIR, file)));
+  return `@font-face{font-family:'Onest';font-style:normal;font-weight:${w};font-display:swap;src:url(/account-fonts/${file}) format('woff2');unicode-range:${range}}`;
+})).join('');
+
+const CSS = FONT_FACES + `
   :root{--bg:#0a0a0a;--card:#141414;--card2:#1a1a1a;--card-b:#262626;--line2:#363636;--text:#ededed;--text2:#c8c8c8;--muted:#8f8f8f;--accent:#62d14b;--accent-d:#3fa437;--on-accent:#0a1a07;--gold:#ffd25a;--link:#f2cf6e;--red:#ff7d6b;color-scheme:dark}
   *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:'Onest','Inter',system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;
   background:var(--bg);color:var(--text);padding:24px 0}
@@ -527,6 +591,18 @@ const CSS = `
   label.opt{display:flex;gap:12px;align-items:flex-start;margin:0;padding:10px 12px;border:1px solid var(--card-b);border-radius:10px;background:var(--card);cursor:pointer;font-size:14px;color:var(--text);font-weight:600}
   label.opt:hover{border-color:var(--line2)}label.opt input{width:auto;margin-top:3px;flex:none;accent-color:var(--accent)}
   label.opt small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:2px}
+  .psec-list{display:grid;gap:6px;margin-top:6px}
+  .psec{border:1px solid var(--card-b);border-radius:10px;background:var(--card)}
+  .psec>summary,.psum{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;cursor:pointer;list-style:none;font-size:14px}
+  .psec>summary::-webkit-details-marker{display:none}.psec>summary b::before{content:'▸';display:inline-block;width:14px;color:var(--muted);transition:transform .15s}.psec[open]>summary b::before{transform:rotate(90deg)}
+  .pcount{font-size:12px;color:var(--muted);white-space:nowrap}.pcount.on{color:var(--accent)}
+  .prows{border-top:1px solid var(--card-b);padding:4px 0}
+  .prow{display:flex;gap:10px;align-items:flex-start;margin:0;padding:7px 12px 7px 26px;cursor:pointer;font-size:13.5px;color:var(--text);font-weight:600}
+  .prow:hover{background:rgba(255,255,255,.025)}.prow input{width:17px;height:17px;margin:2px 0 0;flex:none;accent-color:var(--accent)}
+  .prow small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:1px;line-height:1.35}
+  .prow.lock{cursor:default;opacity:.75}.prow.lock:hover{background:none}.plock{width:17px;flex:none;text-align:center;font-size:12px;margin-top:1px}
+  .prow.lock b{font-weight:500}.prow.lock small{color:var(--gold)}
+  .owner-all .psum{cursor:default}.owner-all .prow.lock{opacity:.8}
   .chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;margin-left:6px;background:rgba(255,255,255,.07);color:var(--text2)}
   .chip.ok{background:rgba(98,209,75,.15);color:#b7efab}.chip.wait{background:rgba(255,210,90,.14);color:var(--gold)}.chip.admin{background:rgba(255,210,90,.18);color:var(--gold)}
   .muted{color:var(--muted);font-size:12px}
@@ -540,7 +616,7 @@ const CSS = `
 `;
 
 // Кнопка формы нажимается один раз: двойной клик не отправляет форму дважды
-const ONCE = `document.addEventListener('submit',e=>{const b=e.target.querySelector('button[type=submit]');if(e.defaultPrevented||!b)return;if(b.dataset.sent){e.preventDefault();return}b.dataset.sent=1;setTimeout(()=>{b.style.opacity='.6'},0);setTimeout(()=>{delete b.dataset.sent;b.style.opacity=''},8000)});`;
+const ONCE = `document.addEventListener('change',e=>{const t=e.target;if(!t.matches('.psec-list input'))return;const f=t.closest('.psec-list');if(t.checked&&t.dataset.needs){const b=f.querySelector('input[value="'+t.dataset.needs+'"]');if(b)b.checked=true}if(!t.checked)f.querySelectorAll('input[data-needs="'+t.value+'"]').forEach(x=>{x.checked=false});f.querySelectorAll('.psec').forEach(d=>{const all=d.querySelectorAll('input').length,n=d.querySelectorAll('input:checked').length,c=d.querySelector('.pcount');if(c&&all){c.textContent=n?n+' из '+all:'нет прав';c.classList.toggle('on',!!n)}})});document.addEventListener('submit',e=>{const b=e.target.querySelector('button[type=submit]');if(e.defaultPrevented||!b)return;if(b.dataset.sent){e.preventDefault();return}b.dataset.sent=1;setTimeout(()=>{b.style.opacity='.6'},0);setTimeout(()=>{delete b.dataset.sent;b.style.opacity=''},8000)});`;
 
 export function shell(title, body, { wide = false, script = '' } = {}) {
   return tx`<!doctype html><html lang="ru"><head><meta charset="utf-8">
@@ -592,7 +668,7 @@ function signedInPage(u, next = '/') {
 
 const when = ts => (ts ? new Date(ts).toLocaleString('ru-RU', { timeZone: process.env.LIVE_TZ || 'Europe/Moscow', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'ни разу');
 
-function accountPage({ me, must = false, flash = null, users = null, roleList = [], players = [], keys = null, hasPassword = true, origin = '', next = '', needConsent = false }) {
+function accountPage({ me, must = false, flash = null, users = null, roleList = [], players = [], keys = null, claude = null, hasPassword = true, origin = '', next = '', needConsent = false }) {
   let fl = '';
   if (flash?.kind === 'password') {
     fl = tx`<div class="flash password">Новый пароль для <b>${esc(flash.msg.name)}</b> (показывается один раз):
@@ -622,18 +698,37 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
   const roleById = new Map(roleList.map(r => [r.id, r]));
   const pill = r => `<span class="pill" style="--c:${esc(r.color)}">${esc(r.name)}</span>`;
   const rolePills = ids => ((ids || []).map(id => roleById.get(id)).filter(Boolean).map(pill).join('') || '<span class="muted">без ролей: обычные возможности игрока</span>');
-  const roleBoxes = (ids, name = 'roles') => `<div class="opts">${roleList.map(r => `<label class="opt"><input type="checkbox" name="${name}" value="${esc(r.id)}"${(ids || []).includes(r.id) ? ' checked' : ''}><span>${pill(r)}<small>${r.perms.length ? esc(r.perms.map(p => PERMS.find(x => x.id === p)?.title).filter(Boolean).join(', ')) : 'Без особых прав'}</small></span></label>`).join('')}</div>`;
-  const permBoxes = ids => `<div class="opts">${PERMS.map(p => `<label class="opt"><input type="checkbox" name="perms" value="${p.id}"${(ids || []).includes(p.id) ? ' checked' : ''}><span>${esc(p.title)}<small>${esc(p.desc)}</small></span></label>`).join('')}</div>`;
+  const roleBoxes = (ids, name = 'roles') => `<div class="opts">${roleList.map(r => `<label class="opt"><input type="checkbox" name="${name}" value="${esc(r.id)}"${(ids || []).includes(r.id) ? ' checked' : ''}><span>${pill(r)}<small>${r.perms.length ? esc(permSummary(r.perms).join(' · ')) : 'Без особых прав'}</small></span></label>`).join('')}</div>`;
+  // Права роли — по разделам, каждое на одно действие. Раздел с выданными правами открыт; внизу раздела — что только у владельца
+  const permBoxes = ids => { const has = new Set(ids || []); return `<div class="psec-list">${SECTIONS.map(sec => { const n = sec.perms.filter(p => has.has(p.id)).length; return tx`<details class="psec"${n ? ' open' : ''}><summary><b>${esc(sec.title)}</b><span class="pcount${n ? ' on' : ''}">${n ? `${n} из ${sec.perms.length}` : 'нет прав'}</span></summary>
+    <div class="prows">${sec.perms.map(p => `<label class="prow"><input type="checkbox" name="perms" value="${p.id}"${has.has(p.id) ? ' checked' : ''}${p.needs ? ` data-needs="${p.needs}"` : ''}><span><b>${esc(p.title)}</b><small>${esc(p.desc)}</small></span></label>`).join('')}
+    ${(sec.owner || []).map(o => `<div class="prow lock"><span class="plock">🔒</span><span><b>${esc(o)}</b><small>только владелец</small></span></div>`).join('')}</div></details>`; }).join('')}
+    <div class="psec owner-all"><div class="psum"><b>Только владелец</b><span class="pcount">ни одной ролью</span></div><div class="prows">${OWNER_ONLY.map(o => `<div class="prow lock"><span class="plock">🔒</span><span><b>${esc(o)}</b></span></div>`).join('')}</div></div></div>`; };
 
+  // Discord-вход того, у кого уже есть аккаунт сайта (тот же ник Minecraft), — не отдельный человек: показываем внутри его карточки
+  const linkKey = n => String(n || '').toLowerCase();
+  const siteNames = new Set((users || []).map(u => linkKey(u.name)));
+  const linkedOf = u => players.filter(a => linkKey(a.name) === linkKey(u.name));
+  const discordOnly = players.filter(a => !siteNames.has(linkKey(a.name)));
+  const discordWhen = a => tx`впервые: ${a.firstAt ? when(a.firstAt) : 'до 13 дек'} · последний вход: ${when(a.lastAt)}`;
+  // Выдал роль игроку из Discord — он уже «Доверенный», отдельный блок над остальными
+  const trusted = discordOnly.filter(a => (a.roles || []).length), plain = discordOnly.filter(a => !(a.roles || []).length);
+  const discordCard = a => tx`
+      <details class="p"><summary><img src="${head(a.name)}" alt="">
+        <div><b>${esc(a.name)}</b><div class="muted" style="margin-top:2px">Discord: ${esc(a.username)}${a.verified ? ' · подтверждён на сервере Discord' : ''}</div><div class="pills">${rolePills(a.roles)}</div></div>
+        <span class="muted">${when(a.lastAt)}</span></summary>
+        <div class="in"><p class="muted" style="margin:12px 0 0">Вход на сайт через Discord · ${discordWhen(a)}</p>
+          <form method="post" action="/account/players/roles"><input type="hidden" name="id" value="${esc(a.discordId)}">
+          <label>Роли</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit">Сохранить</button></div></form></div></details>`;
   const list = users ? tx`
-    <div><h2>Люди</h2>
-    <p>Друг входит со своим ником и паролем, который ты ему выдашь. Игроки, которые входят через Discord, появляются в списке после первого входа. Права дают роли: у человека их может быть несколько, права складываются.</p>
+    <div><h2>Аккаунты сайта</h2>
+    <p>Свои люди с ником и паролем сайта: друг входит с паролем, который ты ему выдашь. Права дают роли: у человека их может быть несколько, права складываются.</p>
     <div class="users">${users.map((u, i) => tx`
       <details class="p"><summary><img src="${head(u.name)}" alt="">
-        <div><b>${esc(u.name)}</b>${u.owner ? '' : u.hasPassword ? (u.mustChange ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '') : '<span class="chip wait">ждёт пароль</span>'}
+        <div><b>${esc(u.name)}</b>${u.owner ? '' : u.hasPassword ? (u.mustChange ? '<span class="chip wait">ещё не сменил временный пароль</span>' : '') : '<span class="chip wait">ждёт пароль</span>'}${linkedOf(u).length ? '<span class="chip">+ вход через Discord</span>' : ''}
           <div class="pills">${u.owner ? '<span class="pill" style="--c:#ffd25a">Владелец</span>' : rolePills(u.roles)}</div></div>
         <span class="muted">вход: ${when(u.lastLoginAt)}</span></summary>
-        <div class="in">${u.owner ? '<p style="margin:12px 0 0">Владелец может всё. Свой пароль меняется в блоке «Мой пароль» ниже.</p>' : tx`
+        <div class="in">${linkedOf(u).map(a => tx`<p class="muted" style="margin:12px 0 0">Тот же человек входит и через Discord: <b>${esc(a.username)}</b> · ${discordWhen(a)}${a.verified ? ' · подтверждён на сервере Discord' : ''}. ${u.owner ? 'Это не отдельный аккаунт, а второй способ входа.' : 'При входе через Discord действуют роли ниже, в блоке «Роли при входе через Discord».'}</p>`).join('')}${u.owner ? '<p style="margin:12px 0 0">Владелец может всё. Свой пароль меняется в блоке «Мой пароль» ниже.</p>' : tx`
           <form method="post" action="/account/users/update" id="uf${i}">
             <input type="hidden" name="name" value="${esc(u.name)}"><input type="hidden" name="rolesForm" value="1">
             <label>Роли</label>${roleBoxes(u.roles)}
@@ -647,14 +742,10 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
             <button type="submit" form="uf${i}">Сохранить</button>
             <form method="post" action="/account/users/reset"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="ghost">${u.hasPassword ? 'Выдать новый пароль' : 'Выдать пароль'}</button></form>
             <form method="post" action="/account/users/delete" class="end" onsubmit="return confirm('Удалить аккаунт ${esc(u.name)}? Друг больше не сможет войти, история его чата с советчиком сотрётся.')"><input type="hidden" name="name" value="${esc(u.name)}"><button type="submit" class="danger">Удалить</button></form>
-          </div>`}
+          </div>${linkedOf(u).map(a => tx`
+          <form method="post" action="/account/players/roles" style="margin-top:10px"><input type="hidden" name="id" value="${esc(a.discordId)}">
+            <label>Роли при входе через Discord</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit" class="ghost">Сохранить</button></div></form>`).join('')}`}
         </div></details>`).join('')}
-      ${players.map(a => tx`
-      <details class="p"><summary><img src="${head(a.name)}" alt="">
-        <div><b>${esc(a.name)}</b><span class="chip">вход через Discord</span><div class="pills">${rolePills(a.roles)}</div></div>
-        <span class="muted">${esc(a.username)}</span></summary>
-        <div class="in"><form method="post" action="/account/players/roles"><input type="hidden" name="id" value="${esc(a.discordId)}">
-          <label>Роли</label>${roleBoxes(a.roles)}<div class="actions"><button type="submit">Сохранить</button></div></form></div></details>`).join('')}
     </div>
     <details class="p" style="margin-top:8px"><summary><span class="dot" style="--c:#62d14b">+</span><div><b>Добавить друга</b><div class="muted">Аккаунт с ником и паролем сайта</div></div><span></span></summary>
       <div class="in"><form method="post" action="/account/users">
@@ -662,13 +753,23 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
         <div style="flex:1 1 160px"><label>Профиль (необязательно)</label><input name="profile" maxlength="40" placeholder="тот, где играет"></div></div>
         <label>Роли</label>${roleBoxes(['friend'])}
         <div class="actions"><button type="submit">Создать</button></div>
-      </form></div></details></div>
+      </form></div></details>
+
+    <h2>Доверенные</h2>
+    <p>Игроки из Discord, которым ты выдал роль. Не друзья с паролем сайта: входят через Discord, а права у них ровно те, что дают их роли. Снимешь все роли — человек вернётся в «Игроки через Discord».</p>
+    ${trusted.length ? tx`<div class="users">${trusted.map(discordCard).join('')}</div>` : '<p class="muted">Пока никого. Выдай роль игроку из списка ниже — он переместится сюда.</p>'}
+
+    <h2>Игроки через Discord</h2>
+    <p>Посетители сайта, которые вошли кнопкой «Войти через Discord» и подтвердили ник в Hypixel. По умолчанию у них ничего нет, кроме своего профиля. Появляются здесь после первого входа на сайт; одна только проверка в канале Discord сюда не добавляет.</p>
+    ${plain.length ? tx`<details class="p"${plain.length <= 5 ? ' open' : ''}><summary><span class="dot" style="--c:#5865f2">●</span><div><b>Всего: ${plain.length}</b><div class="muted">Ник Minecraft, имя в Discord, когда входил</div></div><span></span></summary>
+      <div class="in"><div class="users">${plain.map(discordCard).join('')}
+      </div></div></details>` : '<p class="muted">Пока никто не входил через Discord.</p>'}</div>
 
     <div><h2>Роли</h2>
-    <p>Роль — название, цвет и набор прав, как на сервере Discord. Откат чужих правок, аккаунты и роли, ключи и настройки сервера остаются только у владельца.</p>
+    <p>Роль — название, цвет и набор прав, как на сервере Discord. Каждое право — одно действие в разделе: человек видит только те плитки, пункты меню и кнопки, на которые есть право. Секреты (ключ Hypixel, ключи API, токены, аккаунты и роли) не выдаются никакой ролью.</p>
     <div class="users">${roleList.map((r, i) => tx`
       <details class="p"><summary><span class="dot" style="--c:${esc(r.color)}">●</span>
-        <div>${pill(r)}${r.builtin ? '<span class="chip">готовая</span>' : ''}<div class="muted" style="margin-top:4px">${r.perms.length ? esc(r.perms.map(p => PERMS.find(x => x.id === p)?.title).filter(Boolean).join(', ')) : 'Без особых прав'}</div></div>
+        <div>${pill(r)}${r.builtin ? '<span class="chip">готовая</span>' : ''}<div class="muted" style="margin-top:4px">${r.perms.length ? esc(permSummary(r.perms).join(' · ')) : 'Без особых прав'}</div></div>
         <span class="muted">${users.filter(u => (u.roles || []).includes(r.id)).length + players.filter(a => (a.roles || []).includes(r.id)).length} чел.</span></summary>
         <div class="in"><form method="post" action="/account/roles/update" id="rf${i}"><input type="hidden" name="id" value="${esc(r.id)}">
           <div class="row" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><div style="flex:1 1 200px"><label>Название</label><input name="name" value="${esc(r.name)}" maxlength="30" required></div><div><label>Цвет</label><input type="color" name="color" value="${esc(r.color)}"></div></div>
@@ -683,24 +784,55 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
         <label>Права</label>${permBoxes([])}
         <div class="actions"><button type="submit">Создать роль</button></div></form></div></details></div>` : '';
 
+  // Ключи API: по ключу на человека или бота. Права — галочки, лимиты в минуту и в сутки, счётчик за сутки и 7 дней, журнал, пауза, отзыв
+  const people = [...new Set([...(users || []).map(u => u.name), ...(players || []).map(a => a.name).filter(Boolean)])];
+  const keyState = k => (k.revokedAt ? ['#8f8f8f', '<span class="chip wait">отозван</span>'] : k.paused ? ['#ffd25a', '<span class="chip wait">на паузе</span>'] : ['#62d14b', '<span class="chip ok">работает</span>']);
+  const dayRow = d => tx`<tr><td>${esc(d.day.slice(5).split('-').reverse().join('.'))}</td><td>${d.req}</td><td>${d.hypixel}</td></tr>`;
   const keyList = keys ? tx`
     <div><h2>Ключи API</h2>
-    <p>Ключ даёт свой лимит запросов к <a href="/api/docs/">API /v1</a>. Данные игроков — только ключам с галочкой «данные игроков»: ставьте её лишь своим клиентам (свой бот, свой мод). Правила Hypixel запрещают отдавать данные их API сторонним разработчикам. Условия для всех — на странице <a href="/api-terms">API и правила</a>. Хранится только хеш: потерянный ключ можно лишь отозвать и выдать новый.</p>
+    <p>Ключ — по одному на человека или бота: свой лимит, свои права, свой счётчик. Открывает <a href="/api/docs/">API /v1</a> и коннектор Claude. «Общие данные» (справочник, вики, гайды, рынок, события) есть у каждого ключа. «Данные игроков» — разборы профилей, которые сайт собирает через твой ключ Hypixel: ставь только своим и доверенным. Правила Hypixel запрещают раздавать их API сторонним разработчикам, поэтому каждый такой ключ — под твою ответственность. Если ключ за сутки заставит сайт сходить в Hypixel больше своего лимита, данные игроков ему закроются сами и придёт тревога. Хранится только хеш: потерянный ключ можно лишь отозвать и выдать новый. Условия — <a href="/api-terms">API и правила</a>.</p>
     ${keys.length ? `<div class="users">${keys.map(k => tx`
-      <details class="p"><summary><span class="dot" style="--c:${k.revokedAt ? '#8f8f8f' : '#62d14b'}">⚿</span>
-        <div><b>${esc(k.name)}</b>${k.revokedAt ? '<span class="chip wait">отозван</span>' : '<span class="chip ok">работает</span>'}${k.players ? '<span class="chip ok">данные игроков</span>' : ''}<div class="muted" style="margin-top:2px">sg_${esc(k.id)}_…</div></div>
-        <span class="muted">${k.perMin}/мин</span></summary>
-        <div class="in"><p class="muted" style="margin:12px 0 0">${k.perMin} запросов в минуту · выдан ${when(k.createdAt)} · последний запрос: ${when(k.lastUsedAt)} · всего запросов: ${k.uses}</p>
-          ${k.revokedAt ? '' : tx`<div class="actions">
+      <details class="p"><summary><span class="dot" style="--c:${keyState(k)[0]}">⚿</span>
+        <div><b>${esc(k.name)}</b>${keyState(k)[1]}${k.players ? '<span class="chip ok">данные игроков</span>' : ''}${k.autoCut ? '<span class="chip wait">закрыто автоматически</span>' : ''}<div class="muted" style="margin-top:2px">${k.who ? tx`${esc(k.who)} · ` : ''}sg_${esc(k.id)}_…</div></div>
+        <span class="muted">${k.today.req} сегодня</span></summary>
+        <div class="in">
+          <p class="muted" style="margin:12px 0 0">Сегодня: ${k.today.req} запросов${k.perDay != null ? tx` из ${k.perDay}` : ''}, в Hypixel — ${k.today.hypixel} из ${k.hypixelCap} · ${k.perMin} в минуту · выдан ${when(k.createdAt)} · последний запрос: ${when(k.lastUsedAt)} · всего: ${k.uses}</p>
+          ${k.autoCut ? tx`<p class="muted" style="color:var(--gold)">Данные игроков закрыты автоматически ${when(k.autoCut.at)}: ${k.autoCut.n} походов в Hypixel за сутки при лимите ${k.autoCut.cap}.</p>` : ''}
+          ${k.days?.length ? tx`<table class="muted" style="font-size:13px;margin-top:8px;border-collapse:collapse"><tr><th style="text-align:left;padding-right:14px">День</th><th style="text-align:left;padding-right:14px">Запросов</th><th style="text-align:left">В Hypixel</th></tr>${k.days.map(dayRow).join('')}</table>` : ''}
+          ${k.journal?.length ? tx`<details style="margin-top:8px"><summary class="muted">Журнал: последние ${k.journal.length} запросов</summary><div class="muted" style="font-size:13px;margin-top:6px">${k.journal.map(j => tx`${esc(when(j.at))} · ${j.status} · ${esc(j.path)} · ${j.ms} мс`).join('<br>')}</div></details>` : ''}
+          ${k.revokedAt ? '' : tx`<form method="post" action="/account/api-keys/limit" style="margin-top:8px"><input type="hidden" name="id" value="${esc(k.id)}">
+            <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div style="flex:1 1 110px"><label>В минуту</label><input name="perMin" inputmode="numeric" value="${k.perMin}"></div>
+            <div style="flex:1 1 110px"><label>В сутки</label><input name="perDay" inputmode="numeric" value="${k.perDay ?? ''}" placeholder="без лимита"></div>
+            <div style="flex:1 1 130px"><label>В Hypixel за сутки</label><input name="hypixelCap" inputmode="numeric" value="${k.hypixelCap}"></div>
+            <div><button type="submit" class="ghost">Сохранить лимиты</button></div></div></form>
+          <div class="actions">
             <form method="post" action="/account/api-keys/players" class="inline"><input type="hidden" name="id" value="${esc(k.id)}"><input type="hidden" name="on" value="${k.players ? '0' : '1'}"><button type="submit" class="ghost">${k.players ? 'Закрыть данные игроков' : 'Открыть данные игроков'}</button></form>
-            <form method="post" action="/account/api-keys/revoke" class="inline" onsubmit="return confirm('Отозвать ключ ${esc(k.name)}? Клиент с ним сразу перестанет получать данные.')"><input type="hidden" name="id" value="${esc(k.id)}"><button type="submit" class="danger">Отозвать</button></form></div>`}
+            <form method="post" action="/account/api-keys/pause" class="inline"><input type="hidden" name="id" value="${esc(k.id)}"><input type="hidden" name="on" value="${k.paused ? '0' : '1'}"><button type="submit" class="ghost">${k.paused ? 'Включить' : 'Пауза'}</button></form>
+            <form method="post" action="/account/api-keys/revoke" class="inline" onsubmit="return confirm('Отозвать ключ ${esc(k.name)}? Клиент с ним сразу и навсегда перестанет получать данные.')"><input type="hidden" name="id" value="${esc(k.id)}"><button type="submit" class="danger">Отозвать</button></form></div>`}
         </div></details>`).join('')}</div>` : ''}
     <details class="p" style="margin-top:8px"><summary><span class="dot" style="--c:#62d14b">+</span><div><b>Выдать ключ</b></div><span></span></summary>
       <div class="in"><form method="post" action="/account/api-keys">
-        <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:2 1 220px"><label>Для кого ключ</label><input name="name" required maxlength="40" placeholder="Бот Telegram, бот Discord или мод"></div>
-        <div style="flex:1 1 120px"><label>Запросов в минуту</label><input name="perMin" inputmode="numeric" placeholder="${DEFAULT_KEY_PER_MIN}"></div></div>
-        <label class="opt" style="margin-top:12px"><input type="checkbox" name="players" value="1"><span>Данные игроков<small>Только свой бот или мод</small></span></label>
+        <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:2 1 200px"><label>Название ключа</label><input name="name" required maxlength="40" placeholder="Бот Discord, бот Telegram или мод"></div>
+        <div style="flex:2 1 160px"><label>Кому (ник или имя)</label><input name="who" maxlength="40" list="kwho" placeholder="необязательно"><datalist id="kwho">${people.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div></div>
+        <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1 1 110px"><label>В минуту</label><input name="perMin" inputmode="numeric" placeholder="${DEFAULT_KEY_PER_MIN}"></div>
+        <div style="flex:1 1 110px"><label>В сутки</label><input name="perDay" inputmode="numeric" placeholder="без лимита"></div>
+        <div style="flex:1 1 130px"><label>В Hypixel за сутки</label><input name="hypixelCap" inputmode="numeric" placeholder="${DEFAULT_HYPIXEL_CAP}"></div></div>
+        <label>Права</label>
+        <label class="opt"><input type="checkbox" checked disabled><span>Общие данные<small>Справочник, вики, гайды, рынок, события — у каждого ключа</small></span></label>
+        <label class="opt" style="margin-top:8px"><input type="checkbox" name="players" value="1"><span>Данные игроков<small>Профили по нику через твой ключ Hypixel. Только своим и доверенным</small></span></label>
         <div class="actions"><button type="submit">Выдать ключ</button></div></form></div></details></div>` : '';
+
+  const live = (claude || []).filter(g => !g.revokedAt);
+  const claudeList = claude ? tx`
+    <div><h2>Подключения Claude</h2>
+    <p>Коннектор Sky Guide даёт Claude читать справочник, вики, гайды и рынок прямо с сайта${me.admin ? ', а владельцу и ролям с правом «Claude: профили игроков» — ещё и профили игроков' : ''}. Адрес для Claude: <code>${esc(origin)}/mcp</code> (Customize → Connectors → Add custom connector). Claude откроет этот сайт, останется нажать «Разрешить».</p>
+    ${live.length ? `<div class="users">${live.map(g => tx`
+      <details class="p"><summary><span class="dot" style="--c:#f1c75b">✦</span>
+        <div><b>${esc(g.name)}</b><span class="chip ok">работает</span><div class="muted" style="margin-top:2px">${me.admin && g.by ? `${esc(g.by)} · ` : ''}подключено ${when(g.createdAt)}</div></div>
+        <span class="muted">${g.uses} запр.</span></summary>
+        <div class="in"><p class="muted" style="margin:12px 0 0">последний запрос: ${when(g.lastUsedAt)}</p>
+          <div class="actions"><form method="post" action="/account/claude/revoke" class="inline" onsubmit="return confirm('Отозвать подключение ${esc(g.name)}? Claude сразу перестанет читать сайт через него.')"><input type="hidden" name="id" value="${esc(g.id)}"><button type="submit" class="danger">Отозвать</button></form></div>
+        </div></details>`).join('')}</div>` : '<p class="muted">Подключений пока нет.</p>'}</div>` : '';
 
   return shell(must ? 'Новый пароль' : 'Аккаунт', `
     <div class="who"><img src="${head(me.name)}" alt=""><div><h1>${esc(me.name)}</h1><div class="muted">${me.admin ? 'владелец сайта' : me.roleTags?.length ? esc(me.roleTags.map(r => r.name).join(', ')) : 'друг'}${me.local ? ' · вход с этого ПК без пароля' : ''}</div></div></div>
@@ -709,6 +841,7 @@ function accountPage({ me, must = false, flash = null, users = null, roleList = 
     ${must ? `<div class="links" style="margin-top:18px"><form method="post" action="/logout"><button type="submit" class="ghost">Это не мой аккаунт — выйти</button></form></div>` : tx`<div class="links" style="margin-top:18px"><a class="btn ghost" href="${esc(next || '/')}">← На сайт</a>
       <form method="post" action="/account/logout-all"><button type="submit" class="ghost">Выйти на всех устройствах</button></form>
       ${me.local ? '' : '<form method="post" action="/logout"><button type="submit" class="ghost">Выйти</button></form>'}</div>`}
-    ${must || !users ? '' : `<div class="cols">${list}${keyList}</div>`}
+    ${must || !users ? '' : `<div class="cols">${list}${keyList}${claudeList}</div>`}
+    ${!must && !users && claudeList ? `<div class="panel">${claudeList}</div>` : ''}
     ${must || !users ? '' : `<div class="panel" style="margin-top:28px">${pwForm}</div>`}`, { wide: !!users && !must });
 }

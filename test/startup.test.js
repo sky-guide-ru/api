@@ -36,6 +36,7 @@ test('server/index.js запускается и слушает порт', { time
     assert.equal(adm.hypixel.limit5m, 300);
     assert.ok(adm.memory.rssMb > 0 && adm.uptimeSec >= 0);
     assert.deepEqual(adm.deploy.events, []);
+    assert.ok(Array.isArray(adm.apiKeys), 'владельцу — расход по ключам API');
   }
   child.kill();
   assert.ok(ok, 'сервер не запустился:\n' + out.slice(-2000));

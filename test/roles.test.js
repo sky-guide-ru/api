@@ -16,7 +16,10 @@ test('роли: готовые заведены сразу, друга и про
   const dir = tmp(), file = path.join(dir, 'roles.json');
   const store = createRoleStore({ file });
   assert.deepEqual(store.list().map(r => r.id), PRESETS.map(r => r.id));
-  assert.deepEqual([...store.permsOf(['friend', 'plan-editor'])].sort(), ['advisor.use', 'plan.edit']);
+  assert.deepEqual([...store.permsOf(['friend', 'plan-editor'])].sort(), ['advisor.use', 'plan.edit', 'plan.view']);
+  // Старое общее право раскладывается на точечные, у действия сразу есть право чтения
+  assert.deepEqual([...store.permsOf([store.create({ name: 'Старая', perms: ['server.view'] }).id])].sort(), ['server.errors', 'server.status', 'server.visits']);
+  assert.deepEqual(store.create({ name: 'Публикатор', perms: ['hnews.publish'] }).perms, ['hnews.publish', 'hnews.read']);
   assert.throws(() => store.remove('friend'), /нельзя/);
   const r = store.create({ name: 'Модератор', color: '#112233', perms: ['server.view'] });
   assert.throws(() => store.create({ name: 'модератор' }), /уже есть/);
@@ -103,7 +106,7 @@ test('страница /account: владелец выдаёт роли, обы�
     await fetch(`${base}/account/users/update`, { method: 'POST', redirect: 'manual', headers: { ...viaTunnel, 'x-forwarded-proto': 'https', 'content-type': 'application/x-www-form-urlencoded', cookie: owner }, body });
     assert.deepEqual(auth.users.get('Pal').roles, ['plan-editor']); // неизвестная роль отброшена
     await post('/account/roles', { name: 'Тестовая', color: '#abcdef', perms: 'server.view' }, owner);
-    assert.ok(auth.roles.list().some(r => r.name === 'Тестовая' && r.perms[0] === 'server.view'));
+    assert.ok(auth.roles.list().some(r => r.name === 'Тестовая' && r.perms.join() === 'server.status,server.visits,server.errors'));
     await auth.users.setPassword('Pal', 'pal-pass-1');
     const pal = cookieOf(await post('/login', { name: 'Pal', password: 'pal-pass-1' }));
     const mine = await (await fetch(`${base}/account`, { headers: { ...viaTunnel, cookie: pal } })).text();
@@ -113,5 +116,33 @@ test('страница /account: владелец выдаёт роли, обы�
     assert.ok(auth.roles.has(id)); // друг удалить не может
     await post('/account/roles/delete', { id }, owner);
     assert.equal(auth.roles.has(id), false);
+  } finally { srv.close(); }
+});
+
+test('страница /account: аккаунты сайта отдельно, Discord-вход того же ника — внутри его карточки, остальные — «Игроки через Discord»', async () => {
+  const dir = tmp();
+  const app = express();
+  const auth = createAuth({ PLAYER: 'OwnerCat', PUBLIC_VIEW: '0', SITE_PASSWORD: 'owner-pass' }, { dataDir: dir });
+  const store = createAccountStore({ file: path.join(dir, 'public-accounts.json') });
+  store.bind({ id: '123456789012345678', username: 'owner.discord' }, { uuid: 'a'.repeat(32), name: 'ownercat' });
+  store.bind({ id: '123456789012345679', username: 'guest.discord' }, { uuid: 'b'.repeat(32), name: 'Visitor' });
+  const listed = store.list();
+  assert.ok(listed.every(a => a.firstAt && a.lastAt && a.uuid)); // дата первого и последнего входа пишутся
+  auth.setPublicAccounts({ enabled: () => false, identity: () => null, logout() {}, loginLink: () => '', list: () => store.list().map(a => ({ ...a, verified: a.name === 'Visitor' })), setRoles: (id, r) => store.setRoles(id, r), dropRole: () => 0 });
+  app.use(auth.router);
+  const srv = app.listen(0); await new Promise(r => srv.once('listening', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const post = (url, body, cookie) => fetch(`${base}${url}`, { method: 'POST', redirect: 'manual', headers: { ...viaTunnel, 'x-forwarded-proto': 'https', 'content-type': 'application/x-www-form-urlencoded', cookie }, body: new URLSearchParams(body) });
+  const cookieOf = r => (r.headers.getSetCookie() || []).map(c => c.split(';')[0]).filter(c => c.startsWith('sb_auth=')).join('; ');
+  try {
+    const owner = cookieOf(await post('/login', { name: 'OwnerCat', password: 'owner-pass' }));
+    const html = await (await fetch(`${base}/account`, { headers: { ...viaTunnel, cookie: owner } })).text();
+    const site = html.slice(html.indexOf('Аккаунты сайта'), html.indexOf('Игроки через Discord'));
+    const discord = html.slice(html.indexOf('Игроки через Discord'), html.indexOf('<h2>Роли</h2>'));
+    assert.match(site, /owner\.discord/); // Discord-вход владельца — в его карточке
+    assert.match(site, /второй способ входа/);
+    assert.doesNotMatch(discord, /owner\.discord/); // и не отдельной строкой
+    assert.match(discord, /Visitor/); assert.match(discord, /guest\.discord/); assert.match(discord, /подтверждён на сервере Discord/);
+    assert.match(discord, /Всего: 1/);
   } finally { srv.close(); }
 });

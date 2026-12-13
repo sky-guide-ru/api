@@ -39,7 +39,7 @@ const PLAYER_ERRORS = {
  *   items: { card(id, { lvl }), obtain(id), search(q, limit) }; market: { bazaar(q), auctions(q), candles(id, o), flips(kind, q) };
  *   wiki: { item(id), upgrades(id), home(), section(id), mobs(), mob(id), npcs(), npc(id), islands(), island(id), map(id), route(id, { from, to }) } — вики (core/wiki) или null;
  *   lexicon(), news(), status(), version();
- *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
+ *   players: { view({ player, profile }), hidden(name) }; summary(v), plan(v), route(v, q), money(v); loadout(v, method, pick) — «Подобрать вещи» или null;
  *   accessories(v, q), missing(v, q), networth(v, q), upgrades(v, id) — null, если у профиля нет этих данных;
  *   accessoryMechanics(v) — Powers, Tuning Points, слоты Accessory Bag и правила Accessory Power под игрока;
  *   auctions(v) — свои лоты Auction House и ставки (async);
@@ -68,8 +68,10 @@ export function createV1(d) {
     const raw = req.get('X-API-Key');
     if (raw == null || raw === '') { req.v1Key = null; return next(); }
     const c = d.keys.check(raw);
-    if (!c.ok) return fail(res, 403, c.code, c.code === 'REVOKED' ? 'Ключ отозван' : 'Неверный ключ API');
+    if (!c.ok) return fail(res, 403, c.code, c.code === 'REVOKED' ? 'Ключ отозван' : c.code === 'PAUSED' ? 'Ключ на паузе: владелец сайта временно его отключил' : 'Неверный ключ API');
     req.v1Key = c.key;
+    // Журнал ключа на /account: что спрашивали и чем ответили (без адреса клиента)
+    if (d.keys.note) { const t0 = Date.now(); res.on('finish', () => d.keys.note(c.key.id, { path: req.baseUrl + req.path, status: res.statusCode, ms: Date.now() - t0 })); }
     next();
   });
 
@@ -77,6 +79,8 @@ export function createV1(d) {
   r.use((req, res, next) => {
     let max, wait, left;
     if (req.v1Key) {
+      // Лимит на сутки (если задан): сутки по UTC
+      if (req.v1Key.perDay != null && req.v1Key.todayReq > req.v1Key.perDay) return res.set('Retry-After', String(Math.ceil((86400_000 - (Date.now() % 86400_000)) / 1000))).status(429).json({ error: `Лимит ключа на сутки (${req.v1Key.perDay}) исчерпан`, code: 'DAILY' });
       max = req.v1Key.perMin;
       const now = Date.now();
       let e = keyHits.get(req.v1Key.id);
@@ -263,10 +267,14 @@ export function createV1(d) {
   async function view(req, res, { exact = true } = {}) {
     const name = String(req.params.name || '');
     if (!NICK.test(name)) { fail(res, 400, 'BAD_NAME', 'Ник Minecraft: латиница, цифры и _, до 16 символов'); return null; }
-    if (d.players.hidden(name)) { fail(res, 404, 'HIDDEN', 'Игрок попросил не показывать его профиль'); return null; }
+    // HIDDEN_PLAYERS: игрок попросил скрыть профиль; владелец (его коннектор Claude) видит, как и на сайте
+    if (d.players.hidden(name) && !req.v1Key?.admin) { fail(res, 404, 'HIDDEN', 'Игрок попросил не показывать его профиль'); return null; }
     const raw = req.params.profile == null ? '' : String(req.params.profile);
     const profile = raw === 'selected' ? '' : raw.slice(0, 40);
+    const t0 = Date.now();
     const v = await d.players.view({ player: name, profile });
+    // профиль собран заново ради этого запроса — сайт сходил в Hypixel: считаем на ключ (защита общего ключа Hypixel)
+    if (req.v1Key && d.keys.hypixel && v?.updatedAt >= t0) d.keys.hypixel(req.v1Key.id);
     if (!v.member && exact) {
       if (v.error) fail(res, 503, 'HYPIXEL_UNAVAILABLE', 'Hypixel не ответил, профиль пока не загружен. Повтори через минуту', { retryAfter: 60 });
       else fail(res, 503, 'LOADING', 'Профиль ещё загружается, повтори через минуту', { retryAfter: 30 });
@@ -293,6 +301,15 @@ export function createV1(d) {
     if (cat) out.steps = out.steps.filter(s => String(s.cat).toLowerCase() === cat);
     if (req.query.limit != null) out.steps = out.steps.slice(0, int(req.query.limit, 100, 1, 100));
     cache(res, 0); res.json(out);
+  }));
+
+  // Новый расчёт «Что делать»: ?focus=combat — одно направление (группа гайдов), ?style=auto|buy|farm, ?max=1..12
+  r.get('/players/:name/profiles/:profile/route', needKey, wrap(async (req, res) => {
+    const v = await view(req, res); if (!v) return;
+    const style = req.query.style ? String(req.query.style) : 'auto';
+    if (!['auto', 'buy', 'farm'].includes(style)) return fail(res, 400, 'BAD_QUERY', 'style бывает: auto, buy, farm');
+    const focus = String(req.query.focus || '').replace(/[^\w-]/g, '').slice(0, 30) || null;
+    cache(res, 0); res.json(d.route(v, { style, focus, ...(req.query.max != null ? { max: int(req.query.max, 6, 1, 12) } : {}) }));
   }));
 
   // Готовые разборы: у профиля их может не быть (Hypixel не отдал инвентарь) — тогда 404 NO_DATA
@@ -346,9 +363,11 @@ export function createV1(d) {
       const query = { player, profile: profile === 'selected' ? '' : profile.slice(0, 40) };
       const err = (code, error) => ({ query, error, code });
       if (!NICK.test(player)) return err('BAD_NAME', 'Ник Minecraft: латиница, цифры и _, до 16 символов');
-      if (d.players.hidden(player)) return err('HIDDEN', 'Игрок попросил не показывать его профиль');
+      if (d.players.hidden(player) && !req.v1Key?.admin) return err('HIDDEN', 'Игрок попросил не показывать его профиль');
       try {
+        const t0 = Date.now();
         const v = await d.players.view(query);
+        if (req.v1Key && d.keys.hypixel && v?.updatedAt >= t0) d.keys.hypixel(req.v1Key.id);
         if (!v.member) return v.error ? err('HYPIXEL_UNAVAILABLE', 'Hypixel не ответил, повтори через минуту') : err('LOADING', 'Профиль ещё загружается, повтори через минуту');
         if (query.profile && v.missingProfile) return err('NO_PROFILE', `У игрока нет профиля «${query.profile}»`);
         return d.summary(v);
