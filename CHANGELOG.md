@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- RU: core 0.5.62 — пауза после 429 (суточный лимит Hypixel) снимается при смене ключа: баннер «профиль не обновляется» и тревога бота гаснут.
+- EN: core 0.5.62 — the 429 pause (daily Hypixel limit) clears when the key changes, so the "profile not updating" banner and the bot alert go away.
+
 - RU: core 0.5.61 — пробная ручка `route`: способ получения по карману, ингредиенты без рынка из справочника, у шага уровня Slayer остаток опыта, число боссов и цена квестов, порядок шагов по условиям.
 - EN: core 0.5.61 — trial `route` endpoint: affordable obtain method, no-market ingredients from the catalog, slayer level steps show remaining XP, boss count and quest cost, step order follows prerequisites.
 
