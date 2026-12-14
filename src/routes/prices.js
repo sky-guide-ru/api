@@ -64,6 +64,9 @@ export function mountPriceRoutes(app, { getMember = () => null, getView = null, 
     const m = getView ? await loadMember({ sbView: () => getView(req) }, out) : await getMember(req);
     if (!m) return sendNoMember(res, out);
     const extra = { networth: Number(out.view ? out.view.analysis?.gear?.networth?.total : await getNetworth(req)) || 0 };
+    // Diana: сколько нор в час копает игрок (своё число из окна способа); без него способ остаётся ориентиром
+    const burrows = Math.round(num(req.query.dianaBurrows, 0));
+    if (burrows > 0 && burrows <= 400) extra.dianaBurrows = burrows;
     const methods = money.moneyMethods(m, extra);
     res.json({ plan: money.moneyPlan(m, extra, methods), methods, refs: methodRefs(methods), settings: money.moneyState.settings });
   });
