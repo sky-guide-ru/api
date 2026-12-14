@@ -67,6 +67,9 @@ export function mountPriceRoutes(app, { getMember = () => null, getView = null, 
     // Diana: сколько нор в час копает игрок (своё число из окна способа); без него способ остаётся ориентиром
     const burrows = Math.round(num(req.query.dianaBurrows, 0));
     if (burrows > 0 && burrows <= 400) extra.dianaBurrows = burrows;
+    // свои сессии игрока из его браузера (?sessions=id:минуты:монеты,…): на сервере не храним
+    const sessions = money.parseSessionsQuery?.(String(req.query.sessions || '')) || [];
+    if (sessions.length) extra.sessions = sessions;
     const methods = money.moneyMethods(m, extra);
     res.json({ plan: money.moneyPlan(m, extra, methods), methods, refs: methodRefs(methods), settings: money.moneyState.settings });
   });

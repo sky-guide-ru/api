@@ -295,7 +295,11 @@ export function createV1(d) {
         const n = Number(req.query.dianaBurrows);
         if (!Number.isInteger(n) || n < 1 || n > 400) return fail(res, 400, 'BAD_QUERY', 'dianaBurrows — целое число от 1 до 400');
       }
-      cache(res, 0); res.json(part === 'money' ? d.money(v, { dianaBurrows: req.query.dianaBurrows }) : d[part](v));
+      const sessions = part === 'money' && req.query.sessions != null ? String(req.query.sessions) : undefined;
+      if (sessions != null && !/^([a-z0-9-]{1,40}:\d{1,5}(\.\d+)?:-?\d{1,11}(\.\d+)?)(,[a-z0-9-]{1,40}:\d{1,5}(\.\d+)?:-?\d{1,11}(\.\d+)?){0,99}$/.test(sessions)) {
+        return fail(res, 400, 'BAD_QUERY', 'sessions — до 100 записей «id:минуты:монеты» через запятую');
+      }
+      cache(res, 0); res.json(part === 'money' ? d.money(v, { dianaBurrows: req.query.dianaBurrows, sessions }) : d[part](v));
     }));
   }
   r.get('/players/:name/profiles/:profile/plan', needKey, wrap(async (req, res) => {
