@@ -410,9 +410,12 @@ app.use('/v1', createV1({
     steps: (v.analysis?.roadmap || []).filter(s => s.priority > 0).map(v1Step) }),
   // новый расчёт «Что делать» на графе справочника (core plan/view.js): направления, шаги по выбранному, занятия. Пока только здесь, страница сайта его не показывает
   route: (v, q) => routeView(v, q),
-  money: v => {
+  money: (v, q = {}) => {
     const extra = { networth: Number(v.analysis?.gear?.networth?.total) || 0 };
-    const methods = v.analysis?.methods || moneyMod.moneyMethods(v.member, extra);
+    // ?dianaBurrows — своё число нор в час (1–400), как у /api/market/money: тогда способы считаются заново с ним
+    const burrows = Math.round(Number(q.dianaBurrows) || 0);
+    if (burrows > 0 && burrows <= 400) extra.dianaBurrows = burrows;
+    const methods = (!extra.dianaBurrows && v.analysis?.methods) || moneyMod.moneyMethods(v.member, extra);
     return { player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
       plan: moneyMod.moneyPlan(v.member, extra, methods), methods };
   },

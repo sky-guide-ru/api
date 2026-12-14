@@ -91,7 +91,7 @@ function makeDeps(over = {}) {
       skills: { farming: { name: 'Farming', level: 50, maxLevel: 60, progress: 0.5, xp: 1 } }, slayers: {}, dungeons: { level: 30 }, next: [{ id: 'acc-1', title: 't', cat: 'c' }] }),
     plan: v => ({ player: v.player, profile: 'Apple', updatedAt: 5, steps: v.analysis.roadmap.filter(s => s.priority > 0).map(s => ({ effort: null, items: [], cost: null, payoff: null, needsSaving: false, link: null, ...s })) }),
     route: (v, q) => ({ player: v.player, profile: 'Apple', updatedAt: 5, focus: q.focus, style: q.style, directions: [{ id: 'combat' }], now: [] }),
-    money: v => ({ player: v.player, profile: 'Apple', updatedAt: 5, plan: null, methods: [{ id: 'm', title: 'Farming' }] }),
+    money: (v, q = {}) => { calls.push(['money', q.dianaBurrows ?? null]); return { player: v.player, profile: 'Apple', updatedAt: 5, plan: null, methods: [{ id: 'm', title: 'Farming' }] }; },
     accessories: (v, q) => accessoriesView(v, q),
     missing: (v, q) => missingAccessories(v, q, { whereToGet: id => WHERE[id] || [], priceOf: () => 0 }),
     networth: (v, q) => networthView(v, q),
@@ -268,6 +268,9 @@ test('данные игроков — только по ключу; неверн
   assert.equal(route.body.focus, 'combat'); assert.equal(route.body.style, 'farm'); assert.ok(Array.isArray(route.body.directions));
   assert.equal((await get(base, '/v1/players/Steve/profiles/Apple/route?style=x', '/v1/players/{name}/profiles/{profile}/route', { headers: h, status: 400 })).body.code, 'BAD_QUERY');
   await get(base, '/v1/players/Steve/profiles/Apple/money', '/v1/players/{name}/profiles/{profile}/money', { headers: h });
+  await get(base, '/v1/players/Steve/profiles/Apple/money?dianaBurrows=60', '/v1/players/{name}/profiles/{profile}/money', { headers: h });
+  assert.deepEqual(d.calls.at(-1), ['money', '60'], 'своё число нор доходит до расчёта');
+  assert.equal((await get(base, '/v1/players/Steve/profiles/Apple/money?dianaBurrows=900', '/v1/players/{name}/profiles/{profile}/money', { headers: h, status: 400 })).body.code, 'BAD_QUERY');
 
   // ошибки игрока
   const nop = await get(base, '/v1/players/Steve/profiles/Banana/summary', '/v1/players/{name}/profiles/{profile}/summary', { headers: h, status: 404 });

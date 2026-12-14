@@ -1152,6 +1152,10 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Nick'
         - $ref: '#/components/parameters/Profile'
+        - name: dianaBurrows
+          in: query
+          description: 'Своё число нор Diana в час (1–400): способ Diana считается по нему, а не по общему ориентиру'
+          schema: { type: integer, minimum: 1, maximum: 400 }
         - $ref: '#/components/parameters/Lang'
       responses:
         '200':
