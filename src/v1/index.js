@@ -296,9 +296,8 @@ export function createV1(d) {
         if (!Number.isInteger(n) || n < 1 || n > 400) return fail(res, 400, 'BAD_QUERY', 'dianaBurrows — целое число от 1 до 400');
       }
       const sessions = part === 'money' && req.query.sessions != null ? String(req.query.sessions) : undefined;
-      if (sessions != null && !/^([a-z0-9-]{1,40}:\d{1,5}(\.\d+)?:-?\d{1,11}(\.\d+)?)(,[a-z0-9-]{1,40}:\d{1,5}(\.\d+)?:-?\d{1,11}(\.\d+)?){0,99}$/.test(sessions)) {
-        return fail(res, 400, 'BAD_QUERY', 'sessions — до 100 записей «id:минуты:монеты» через запятую');
-      }
+      const bad = sessions != null && (sessions.length > 4000 || !/^[a-z0-9:.,-]+$/.test(sessions) ? 'sessions — до 100 записей «id:минуты:монеты» через запятую' : d.sessionsError?.(sessions));
+      if (bad) return fail(res, 400, 'BAD_QUERY', bad);
       cache(res, 0); res.json(part === 'money' ? d.money(v, { dianaBurrows: req.query.dianaBurrows, sessions }) : d[part](v));
     }));
   }
