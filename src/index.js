@@ -39,7 +39,7 @@ import * as moneyMod from '@sky-guide/core/analysis/money.js';
 import { getItemsResource, getCollectionsResource, getSkillsResource, getElection, getBingoResource } from '@sky-guide/core/hypixel.js';
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
-import { buildCatalog, priceCard, validateFacts, applyFacts, edgeKey } from '@sky-guide/core/catalog/index.js';
+import { buildCatalog, priceCard, validateFacts, applyFacts, edgeKey, edgeFingerprint } from '@sky-guide/core/catalog/index.js';
 // слежение за Hypixel (core ≥ 0.5.57): namespace-импорт, чтобы старый core не ломал запуск
 import * as catalogCore from '@sky-guide/core/catalog/index.js';
 import * as hnewsCore from '@sky-guide/core/hypixel-news/index.js';
@@ -774,7 +774,7 @@ let planCat = null;
 function planCatalog() { let c = null; try { c = catalogJob.get(); } catch { c = null; } if (c && c !== planCat) { corePlan.setCatalog(c); planCat = c; } }
 // Правки фактов справочника владельцем (data/facts-overlay.json): сборщик применяет слой сам, после сохранения он ложится на справочник сразу
 const factsLayer = createFactsLayer({
-  file: path.join(config.dataDir, 'facts-overlay.json'), facts: { validateFacts, applyFacts, edgeKey }, getCatalog: () => catalogJob.get(),
+  file: path.join(config.dataDir, 'facts-overlay.json'), facts: { validateFacts, applyFacts, edgeKey, edgeFingerprint }, getCatalog: () => catalogJob.get(),
   onChange: e => { catalogJob.live(e); corePlan.setCatalog(e); planCat = e; }, rebuild: () => { catalogJob.run({ reason: 'правка фактов' }).catch(() => null); },
 });
 const catalogJob = createCatalogJob({
