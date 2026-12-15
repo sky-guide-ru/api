@@ -40,6 +40,8 @@
 - `GET /api/news/latest`
 - `GET /api/part/:name`
 - `GET /api/route`
+- `GET /api/plan-view`
+- `GET /api/plan-view/branch/:id`
 - `GET /api/player-skin/:uuid`
 - `GET /api/players/stats`
 - `GET /api/quotes`
