@@ -6,6 +6,43 @@
 - EN: owner-only fact edits over the catalog graph (`/api/admin/facts*`): overlay stored in `data/facts-overlay.json`, each edit has a reason, source and check date; applied immediately, full rebuild runs in the background. Needs core 0.5.50.
 - RU: редактор нод «Что делать» (`src/plan-graph.js`, `/api/admin/plan-graph*`, только владелец): слой правок владельца в `data/plan-overlay.json` поверх графа справочника (ноды — id справочника, правятся связи «открывает» и описание нод), проверка до сохранения, история и откат, ✓/✕ нод на профиле, предпросмотр маршрута. При каждой пересборке справочника api вызывает `setCatalog` в core. Нужен core с `goalTree({overlay})` (после слияния графа справочника).
 - EN: "What to do" node editor API (owner only): owner overlay stored in `data/plan-overlay.json`, validation, history and rollback, per-profile node states, route preview.
+
+- RU: core 0.5.67 — новость о вкладке «Путь», Treasure Ring при стиле «покупать»; core 0.5.66 — питомец в «Заработке» открывает карточку.
+- EN: core 0.5.67 — news about the Path tab, Treasure Ring under the “buy” style; core 0.5.66 — the pet in Money opens its card.
+
+- RU: `/api/route` — расчёт «Что делать» (тот же, что `/v1/…/route`) для игрока, которого смотрит сайт; нужен новой вкладке «Путь».
+- EN: `/api/route` — the “What to do” calculation (same as `/v1/…/route`) for the player the site is viewing; used by the new “Path” tab.
+
+- RU: core 0.5.65 — пробная ручка `route`: «как получить» у аксессуаров по-русски; стиль «покупать» не ставит в шаги вещь дороже свободных монет; новое поле шага `buyPrice`.
+- EN: core 0.5.65 — trial `route` endpoint: accessory obtain texts in Russian; the “buy” style skips items above free coins; new step field `buyPrice`.
+
+- RU: core 0.5.63 — пробная ручка `route`: аксессуары-цели по пометкам справочника (старых Personal Compactor 4000–7000 нет, шесть новых по навыкам есть), порядок M1 и Catacombs 28, цена шага по частям рецепта.
+- EN: core 0.5.63 — trial `route` endpoint: accessory goals follow catalog flags (legacy Personal Compactor 4000–7000 gone, the six skill compactors added), M1 before Catacombs 28, step cost by recipe parts.
+
+- RU: core 0.5.62 — пауза после 429 (суточный лимит Hypixel) снимается при смене ключа: баннер «профиль не обновляется» и тревога бота гаснут.
+- EN: core 0.5.62 — the 429 pause (daily Hypixel limit) clears when the key changes, so the "profile not updating" banner and the bot alert go away.
+
+- RU: core 0.5.61 — пробная ручка `route`: способ получения по карману, ингредиенты без рынка из справочника, у шага уровня Slayer остаток опыта, число боссов и цена квестов, порядок шагов по условиям.
+- EN: core 0.5.61 — trial `route` endpoint: affordable obtain method, no-market ingredients from the catalog, slayer level steps show remaining XP, boss count and quest cost, step order follows prerequisites.
+
+- RU: core 0.5.60 — слееры: долгий бой без запаса живучести оценивается «тяжело»; в `obtain` пробной ручки `route` раскрыт состав крафта и Forge, способ выбирается по карману.
+- EN: core 0.5.60 — slayers: a long fight without a survivability margin is rated “hard”; `obtain` in the trial `route` endpoint lists craft and Forge ingredients and picks an affordable method.
+
+- RU: core 0.5.59 — расчёт силы по слеерам выбирает оружие под босса по фактам справочника (луки там, где босс принимает стрелы; Ferocity по Voidgloom вне щита ÷4), в гайдах слееров блок «Чем бить», пробная ручка `route` отдаёт `slayers` (готовность по тирам).
+- EN: core 0.5.59 — slayer readiness picks the weapon per boss from catalog facts (bows where the boss takes arrows; Voidgloom Ferocity ÷4 outside the shield), slayer guides get a “What to hit it with” block, the trial `route` endpoint returns `slayers` (per-tier readiness).
+
+- RU: core 0.5.58 — слежение за Hypixel: раз в 15 минут посты и данные Hypixel, пересборка справочника при обновлении Hypixel, правки из NEU/SkyHanni/вики ждут «Принять», пересказ без замечаний выходит сам; без ключа Claude очередь забирает облачная сессия через коннектор (инструменты `watch_*`, только владелец).
+- EN: core 0.5.58 — Hypixel watch: posts and Hypixel data every 15 minutes, catalog rebuild on Hypixel updates, NEU/SkyHanni/wiki edits wait for “Accept”, clean retells publish themselves; without a Claude key a scheduled cloud session takes the queue via the connector (`watch_*` tools, owner only).
+
+- RU: core 0.5.57 — у шагов-вещей пробной ручки `route` поле `obtain`: «как выполнить» по шагам (NPC, остров, ближайший варп, координаты, цена; шаги квеста Romero and Juliette из справочника).
+- EN: core 0.5.57 — item steps of the trial `route` endpoint carry `obtain`: step-by-step “how to do it” (NPC, island, nearest warp, coordinates, price; Romero and Juliette quest steps from the catalog).
+
+- RU: core 0.5.56 — расчёт «Что делать» (пробная ручка `route`): требования вещи и её ингредиентов, вещи с событий не предлагаются шагом, этап шага по справочнику.
+- EN: core 0.5.56 — plan calculation (trial `route` endpoint): item and ingredient requirements are checked, event-only items are not offered as steps, step stage comes from the catalog.
+
+- RU: core 0.5.54 и пробная ручка `/v1/players/:name/profiles/:profile/route` (в коннекторе — раздел `route`): новый расчёт «Что делать» на графе справочника, одно направление за раз. Страница сайта не меняется.
+- EN: core 0.5.54 and a trial endpoint `/v1/players/:name/profiles/:profile/route` (connector section `route`): the new graph-based plan, one direction at a time. The site page is unchanged.
+
 - RU: «API и правила» (RU/EN) и описание API: ключи — только официальным продуктам и сервисам Sky Guide (в том числе доверенных разработчиков с одобрения сайта), без «выдаёт владелец» и «ключ личный»; за нарушения — «доступ может быть ограничен».
 - EN: API terms (RU/EN) and API docs: keys only for official Sky Guide products and services; dropped "issued by the owner" and "a key is personal".
 

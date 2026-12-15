@@ -1,6 +1,6 @@
 // Адреса сервера для раздела «Greenhouse» (расчёты — в @sky-guide/core/greenhouse)
 import express from 'express';
-import { greenhousePage, greenhouseList, greenhouseProfit, greenhouseCheck, greenhousePlan, getGreenhouseState, setGreenhouseState } from '@sky-guide/core/greenhouse/index.js';
+import { greenhousePage, greenhouseList, greenhouseProfit, greenhouseCheck, greenhousePlan, greenhouseStages, getGreenhouseState, setGreenhouseState } from '@sky-guide/core/greenhouse/index.js';
 
 const ID = /^[A-Z0-9_:]{2,40}$/;
 const num = v => (v == null || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
@@ -17,6 +17,7 @@ export function greenhousePublic({ catalog, price }) {
  * GET  /api/greenhouse/profit          — ?ff=&speed=&yield=&unique=: таблица прибыли
  * POST /api/greenhouse/check           — { cells, open, target }: что и где вырастет
  * POST /api/greenhouse/plan            — { targets, open }: подбор посадки
+ * POST /api/greenhouse/stages          — { target, open, stock?, full? }: путь до цели по этапам, у каждого своя посадка
  * POST /api/greenhouse/state           — { known?, open?, cells? }: сохранить отметки (только свой профиль)
  * getView(req) → { member, self }; catalog() → справочник; price/cost(id) → цена продажи и покупки.
  */
@@ -59,6 +60,24 @@ export function mountGreenhouseRoutes(app, { getView, isGuest = () => false, cat
     last.set(ip, now);
     const out = greenhousePlan({ catalog: c, targets: req.body?.targets, open: req.body?.open });
     if (!out) return res.status(400).json({ error: 'Выбери мутацию, которая растёт от соседей' });
+    if (memo.size > 200) memo.clear();
+    memo.set(key, { cat: c, out });
+    res.json(out);
+  });
+  app.post('/api/greenhouse/stages', json, (req, res) => {
+    const c = cat(res); if (!c) return;
+    const b = req.body || {};
+    const stock = {};
+    if (b.stock && typeof b.stock === 'object') for (const [k, v] of Object.entries(b.stock).slice(0, 80)) if (ID.test(k) && Number(v) > 0) stock[k] = Math.min(1e6, Math.floor(Number(v)));
+    const key = JSON.stringify(['stages', b.target, b.open, stock, !!b.full]);
+    if (memo.get(key)?.cat === c) return res.json(memo.get(key).out);
+    if (b.full) { // последний этап на всю сетку считает подбор: та же очередь, что у /plan
+      const ip = clientIp(req), now = Date.now();
+      if (now - (last.get(ip) || 0) < planEveryMs) return res.status(429).json({ error: 'Подбор уже считается, подожди секунду' });
+      last.set(ip, now);
+    }
+    const out = greenhouseStages({ catalog: c, target: String(b.target || ''), open: b.open, stock, full: !!b.full });
+    if (!out) return res.status(404).json({ error: 'Такой мутации нет' });
     if (memo.size > 200) memo.clear();
     memo.set(key, { cat: c, out });
     res.json(out);

@@ -68,6 +68,14 @@ test('проверка и подбор посадки', () => withApp({}, async 
   assert.deepEqual(plan.targets[0].spots, [[1, 1]]);
   assert.equal(Object.keys(plan.cells).length, 8);
   assert.equal((await post('/api/greenhouse/plan', { targets: ['NOPE'] })).status, 400);
+  // путь по этапам: соседи-мутации раньше цели, запас из Sacks пропускает этап
+  const path = await (await post('/api/greenhouse/stages', { target: 'RING' })).json();
+  assert.equal(path.stages[0].id, 'ALPHA');
+  assert.equal(path.stages.at(-1).id, 'RING');
+  assert.ok(path.stages.at(-1).spots >= 1 && Object.keys(path.stages.at(-1).cells).length > 0);
+  const rich = await (await post('/api/greenhouse/stages', { target: 'RING', stock: { ALPHA: 99, 'bad id': 5 } })).json();
+  assert.equal(rich.stages.find(x => x.id === 'ALPHA').skip, true);
+  assert.equal((await post('/api/greenhouse/stages', { target: 'NOPE' })).status, 404);
 }));
 
 test('подбор: не чаще одного запроса с адреса за раз, повтор отдаётся из памяти', () => withApp({ planEveryMs: 60_000 }, async ({ post }) => {

@@ -9,6 +9,7 @@ const clip = (s, n) => String(s ?? '').slice(0, n);
 const clean = (e, by, at) => ({
   op: e?.op, kind: 'facts', key: clip(e?.key, 300),
   ...(e?.value !== undefined ? { value: e.value } : {}),
+  ...(e?.was ? { was: clip(e.was, 4000) } : {}),
   by: clip(e?.by || by, 100), at: clip(e?.at || at, 40), why: clip(e?.why, 300), src: clip(e?.src, 200), checked: clip(e?.checked, 10),
 });
 
@@ -42,14 +43,24 @@ export function createFactsLayer({ file = '', facts, getCatalog, onChange = () =
     if (out.length < 20) for (const [id, it] of Object.entries(c.items || {})) { if (id.toLowerCase().includes(s) || String(it.name || '').toLowerCase().includes(s)) out.push({ id: 'item:' + id, title: it.name || id }); if (out.length >= 20) break; }
     return out;
   }
-  const snapshot = () => ({ rev: st.rev, ops: st.ops, orphaned: getCatalog()?.facts?.orphaned || [], history: st.history.map(({ ops, ...h }) => h).reverse() });
+  const snapshot = () => ({ rev: st.rev, ops: st.ops, orphaned: getCatalog()?.facts?.orphaned || [], drifted: getCatalog()?.facts?.drifted || [], history: st.history.map(({ ops, ...h }) => h).reverse() });
 
   function check(raw, by = 'владелец') {
     if (!Array.isArray(raw)) return { ops: [], errors: ['Слой фактов должен быть списком'] };
     if (raw.length > MAX_OPS) return { ops: [], errors: [`Слишком много правок фактов (больше ${MAX_OPS})`] };
     const at = new Date(clock()).toISOString();
-    const ops = raw.map(e => clean(e, by, at));
     const c = getCatalog();
+    const old = new Map(st.ops.map(o => [`${o.op}|${o.key}`, o]));
+    const ops = raw.map(e => {
+      const o = clean(e, by, at);
+      // отпечаток исходного ребра берём один раз, при первой правке; дальше переносим из сохранённого слоя
+      if (o.op !== 'add' && !o.was) {
+        const prev = old.get(`${o.op}|${o.key}`) || st.ops.find(x => x.key === o.key && x.was);
+        if (prev?.was) o.was = prev.was;
+        else { const src = c?.edges?.find(x => facts.edgeKey(x) === o.key && !x.edited); if (src) o.was = facts.edgeFingerprint(src); }
+      }
+      return o;
+    });
     return { ops, errors: c ? facts.validateFacts(ops, c).errors : ['Справочник ещё не собран'] };
   }
   function commit(ops, meta) {

@@ -9,7 +9,7 @@ import { publicSections, sectionMd } from '../seo/render.js';
 const MAX = 60_000; // символов в одном ответе: больше Claude всё равно не нужно за раз
 const NICK = /^[A-Za-z0-9_]{1,16}$/;
 const MODES = ['normal', 'ironman', 'stranded', 'bingo'];
-export const PLAYER_SECTIONS = ['profiles', 'summary', 'plan', 'money', 'gear', 'progress', 'pets', 'map', 'accessories', 'accessories/missing', 'accessories/mechanics',
+export const PLAYER_SECTIONS = ['profiles', 'summary', 'plan', 'route', 'money', 'gear', 'progress', 'pets', 'map', 'accessories', 'accessories/missing', 'accessories/mechanics',
   'networth', 'collections', 'minions', 'museum', 'sacks', 'essence', 'my-items', 'bank', 'bits', 'maxwell', 'guides', 'auctions'];
 const MARKET = { bazaar: '/v1/bazaar', auctions: '/v1/auctions', quotes: '/v1/quotes', trend: '/v1/market/trend/{id}', candles: '/v1/market/candles/{id}', movers: '/v1/market/movers',
   crops: '/v1/market/crops', flips_bazaar: '/v1/flips/bazaar', flips_craft: '/v1/flips/craft', flips_forge: '/v1/flips/forge', flips_npc: '/v1/flips/npc', flips_snipes: '/v1/flips/snipes', greenhouse: '/v1/greenhouse' };
@@ -21,7 +21,7 @@ const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, o
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const lang = { lang: str('Язык ответа: ru (по умолчанию) или en', { enum: ['ru', 'en'] }) };
 const day = t => (t ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : '—');
-const clip = s => (s.length > MAX ? `${s.slice(0, MAX)}\n… ответ обрезан (${s.length} символов): уточни запрос` : s);
+const clip = (s, max = MAX) => (s.length > max ? `${s.slice(0, max)}\n… ответ обрезан (${s.length} символов): уточни запрос` : s);
 const json = v => JSON.stringify(v); // без отступов: меньше токенов, Claude читает и так
 
 /** Ссылка на страницу сайта для id вещи или узла справочника */
@@ -194,9 +194,9 @@ export function createTools(d) {
     },
     {
       name: 'player', title: 'Профиль игрока по нику',
-      description: 'Разбор профиля игрока Hypixel SkyBlock по нику — те же расчёты, что на сайте (ключ Hypixel остаётся на сервере): profiles — список профилей; summary — сводка; plan — шаги «Что делать»; money — способы заработка под игрока; gear, progress, pets, map; accessories, accessories/missing (чего не хватает, цена, +MP), accessories/mechanics; networth; collections, minions, museum, sacks, essence, my-items, bank, bits, maxwell, guides, auctions (свои лоты).',
+      description: 'Разбор профиля игрока Hypixel SkyBlock по нику — те же расчёты, что на сайте (ключ Hypixel остаётся на сервере): profiles — список профилей; summary — сводка; plan — шаги «Что делать»; route — новый пробный расчёт «Что делать» (направления; focus — одно направление, style); money — способы заработка под игрока; gear, progress, pets, map; accessories, accessories/missing (чего не хватает, цена, +MP), accessories/mechanics; networth; collections, minions, museum, sacks, essence, my-items, bank, bits, maxwell, guides, auctions (свои лоты).',
       inputSchema: { type: 'object', properties: { name: str('Ник Minecraft'), profile: str('Профиль (название, например Apple). Пусто — выбранный в игре'), section: str('Раздел (по умолчанию summary)', { enum: PLAYER_SECTIONS }),
-        cat: str('Для plan: категория шагов'), limit: { type: 'integer', minimum: 1, maximum: 200 }, ...lang }, required: ['name'] },
+        cat: str('Для plan: категория шагов'), focus: str('Для route: направление (combat, mining, farming…)'), style: str('Для route: auto, buy или farm'), max: { type: 'integer', minimum: 1, maximum: 12 }, limit: { type: 'integer', minimum: 1, maximum: 200 }, ...lang }, required: ['name'] },
       async run(a, c) {
         if (!c?.players) return 'Профили игроков через коннектор открыты только владельцу сайта и тем, кому он выдал право «Claude: профили игроков». Справочник, рынок и гайды работают.';
         const name = String(a.name || '').trim();
@@ -206,7 +206,7 @@ export function createTools(d) {
         const prof = encodeURIComponent(String(a.profile || 'selected').slice(0, 40));
         const path = section === 'profiles' ? `/v1/players/${name}/profiles` : `/v1/players/${name}/profiles/${prof}/${section}`;
         const query = {};
-        for (const k of ['cat', 'limit']) if (a[k] != null && a[k] !== '') query[k] = a[k];
+        for (const k of ['cat', 'limit', 'focus', 'style', 'max']) if (a[k] != null && a[k] !== '') query[k] = a[k];
         return `${clip(json(await v1(path, query, a, { label: `${name} ${section}`, caller: c })))}${source(`профиль: Hypixel API через ${d.site()}/?player=${name}`)}`;
       },
     },
@@ -223,5 +223,31 @@ export function createTools(d) {
     },
   ];
   for (const t of tools) t.annotations = { title: t.title, ...ro };
+  // Слежение за Hypixel без ключа на сервере: облачная сессия Claude по расписанию забирает очередь и возвращает работу.
+  // Только владелец (caller.admin). d.watch: { queue(), submit(id, body), verdict(key, body) }
+  if (d.watch) {
+    const admin = c => { if (!c?.admin) { const e = new Error('Только для владельца сайта'); e.soft = true; throw e; } };
+    const soft = f => { try { return f(); } catch (e) { e.soft = true; throw e; } };
+    const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+    tools.push({
+      name: 'watch_queue', title: 'Очередь слежения за Hypixel',
+      description: 'Только владелец. Что ждёт Claude: посты Hypixel без пересказа (текст поста целиком) и правки справочника из NEU/SkyHanni/вики без вердикта (было/стало и данные Hypixel по вещи). Пустые списки — работы нет.',
+      inputSchema: { type: 'object', properties: {} },
+      annotations: { title: 'Очередь слежения за Hypixel', ...ro },
+      async run(a, c) { admin(c); return clip(json(d.watch.queue()), 60_000); },
+    }, {
+      name: 'watch_news_submit', title: 'Пересказ поста Hypixel',
+      description: 'Только владелец. Пересказ поста из watch_queue. ru и en — текст: первая строка «# Заголовок», вторая — вводная, дальше пункты «- …». Своими словами, без копирования поста, числа только из поста; термины игры по-английски. stage: live|alpha|shop|info. skyblock=false — пост не про SkyBlock (уйдёт в пропущенные). Без замечаний проверки чисел пересказ выходит на сайт сам.',
+      inputSchema: { type: 'object', properties: { id: str('id поста из очереди'), ru: str('Пересказ по-русски'), en: str('Тот же пересказ по-английски'), stage: str('live, alpha, shop или info'), skyblock: { type: 'boolean' } }, required: ['id'] },
+      annotations: { title: 'Пересказ поста Hypixel', ...write },
+      async run(a, c) { admin(c); const p = soft(() => d.watch.submit(a.id, { ru: a.ru, en: a.en, stage: a.stage, skyblock: a.skyblock !== false, by: 'claude-schedule' })); return `Принято: ${p.status}${p.warnings?.length ? `, замечания: ${p.warnings.join('; ')}` : ''}`; },
+    }, {
+      name: 'watch_change_verdict', title: 'Вердикт по правке справочника',
+      description: 'Только владелец. Вердикт по правке из watch_queue: ok — правка верна (сверено с данными Hypixel или постом Hypixel), conflict — противоречит Hypixel. why — коротко, с источником. Решение «Принять» остаётся за владельцем.',
+      inputSchema: { type: 'object', properties: { key: str('key правки из очереди'), verdict: str('ok или conflict'), why: str('Почему, с источником') }, required: ['key', 'verdict'] },
+      annotations: { title: 'Вердикт по правке справочника', ...write },
+      async run(a, c) { admin(c); soft(() => d.watch.verdict(a.key, { verdict: a.verdict, why: a.why, by: 'claude-schedule' })); return 'Принято'; },
+    });
+  }
   return tools;
 }

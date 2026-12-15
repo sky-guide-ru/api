@@ -39,6 +39,7 @@
 - `GET /api/news`
 - `GET /api/news/latest`
 - `GET /api/part/:name`
+- `GET /api/route`
 - `GET /api/player-skin/:uuid`
 - `GET /api/players/stats`
 - `GET /api/quotes`
@@ -70,6 +71,7 @@
 - `GET /api/admin/feedback/:id/shot`
 - `GET /api/admin/hypixel-key`
 - `GET /api/admin/hypixel-news`
+- `GET /api/admin/hypixel-news/queue`
 - `GET /api/admin/leaderboard/removed`
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
@@ -80,7 +82,9 @@
 - `GET /api/admin/plan-graph`
 - `GET /api/admin/plan-graph/history`
 - `GET /api/admin/status`
+- `GET /api/admin/surveys`
 - `POST /api/admin/catalog/rebuild`
+- `POST /api/admin/catalog/review/:key/:act`
 - `POST /api/admin/discord/feature/:id/channel`
 - `POST /api/admin/discord/feature/:id/roles`
 - `POST /api/admin/discord/test`
@@ -90,7 +94,9 @@
 - `POST /api/admin/feedback/:id/status`
 - `POST /api/admin/hypixel-news/:id/draft`
 - `POST /api/admin/hypixel-news/:id/publish`
+- `POST /api/admin/hypixel-news/:id/review/:rid/:act`
 - `POST /api/admin/hypixel-news/:id/skip`
+- `POST /api/admin/hypixel-news/:id/submit`
 - `POST /api/admin/hypixel-news/:id/unpublish`
 - `POST /api/admin/hypixel-news/check`
 - `POST /api/admin/monitor/resolve`
@@ -107,6 +113,8 @@
 - `PUT /api/admin/hypixel-news/:id`
 - `PUT /api/admin/facts`
 - `PUT /api/admin/plan-graph`
+- `PUT /api/admin/hypixel-news/ai`
+- `PUT /api/admin/surveys`
 
 ## /api/docs
 
@@ -122,6 +130,7 @@
 - `GET /api/greenhouse/profit`
 - `POST /api/greenhouse/check`
 - `POST /api/greenhouse/plan`
+- `POST /api/greenhouse/stages`
 - `POST /api/greenhouse/state`
 
 ## /api/item
@@ -249,6 +258,7 @@
 - `GET /v1/players/:name/profiles/:profile/networth`
 - `GET /v1/players/:name/profiles/:profile/pets`
 - `GET /v1/players/:name/profiles/:profile/plan`
+- `GET /v1/players/:name/profiles/:profile/route`
 - `GET /v1/players/:name/profiles/:profile/progress`
 - `GET /v1/players/:name/profiles/:profile/sacks`
 - `GET /v1/players/:name/profiles/:profile/summary`

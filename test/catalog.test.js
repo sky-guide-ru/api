@@ -133,3 +133,31 @@ test('таблицы вики идут в сборку справочника; �
   await broken.run();
   assert.ok(broken.get().items.HYPERION, 'без вики справочник всё равно собран');
 });
+
+// Слежение за Hypixel: правки не из Hypixel ждут «Принять»; обновление Hypixel → пересборка сразу
+const fakeWatch = {
+  watchDiff: (prev, cat) => ({ hypixel: [], other: Object.keys(cat.items).filter(id => prev.items[id] && cat.items[id].name !== prev.items[id].name).map(id => ({ id, name: cat.items[id].name, field: 'name', from: 'neu', before: prev.items[id].name, after: cat.items[id].name, key: `${id}|name|x` })) }),
+  holdUnreviewed: (cat, prev, other, dec) => other.map(c => { if (dec[c.key] !== 'accepted') cat.items[c.id].name = c.before; return { ...c, status: dec[c.key] || 'wait' }; }),
+};
+
+test('слежение: правка из NEU держится до «Принять», вердикт Claude виден, lastUpdated Hypixel → пересборка', async () => {
+  let hy = hyItems;
+  const { job } = makeJob({ watch: fakeWatch, fetch: { ...fetchOk, items: async () => hy } });
+  await job.run();
+  assert.equal(await job.checkHypixel(), null, 'Hypixel не обновлялся — сборки нет');
+  hy = { lastUpdated: 2, items: hyItems.items.map(i => (i.id === 'HYPERION' ? { ...i, name: 'Hyperion X' } : i)) };
+  await job.checkHypixel();
+  assert.equal(job.status().history.length, 2);
+  assert.equal(job.status().history[0].reason, 'обновление Hypixel');
+  const w = job.status().watch;
+  assert.equal(w.pending, 1);
+  assert.equal(job.item('HYPERION').name, 'Hyperion', 'до решения — прошлое значение');
+  assert.equal(job.queue().length, 1);
+  job.verdict('HYPERION|name|x', { verdict: 'ok', why: 'совпадает с игрой' });
+  assert.equal(job.status().watch.other[0].status, 'checked');
+  assert.equal(job.queue().length, 0);
+  job.decide('HYPERION|name|x', 'accept');
+  assert.equal(job.item('HYPERION').name, 'Hyperion X');
+  assert.equal(job.status().watch.pending, 0);
+  assert.throws(() => job.decide('nope', 'accept'), /не найдена/);
+});

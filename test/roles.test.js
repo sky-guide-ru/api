@@ -16,7 +16,10 @@ test('роли: готовые заведены сразу, друга и про
   const dir = tmp(), file = path.join(dir, 'roles.json');
   const store = createRoleStore({ file });
   assert.deepEqual(store.list().map(r => r.id), PRESETS.map(r => r.id));
-  assert.deepEqual([...store.permsOf(['friend', 'plan-editor'])].sort(), ['advisor.use', 'plan.edit']);
+  assert.deepEqual([...store.permsOf(['friend', 'plan-editor'])].sort(), ['advisor.use', 'plan.edit', 'plan.view']);
+  // Старое общее право раскладывается на точечные, у действия сразу есть право чтения
+  assert.deepEqual([...store.permsOf([store.create({ name: 'Старая', perms: ['server.view'] }).id])].sort(), ['server.errors', 'server.status', 'server.visits']);
+  assert.deepEqual(store.create({ name: 'Публикатор', perms: ['hnews.publish'] }).perms, ['hnews.publish', 'hnews.read']);
   assert.throws(() => store.remove('friend'), /нельзя/);
   const r = store.create({ name: 'Модератор', color: '#112233', perms: ['server.view'] });
   assert.throws(() => store.create({ name: 'модератор' }), /уже есть/);
@@ -103,7 +106,7 @@ test('страница /account: владелец выдаёт роли, обы�
     await fetch(`${base}/account/users/update`, { method: 'POST', redirect: 'manual', headers: { ...viaTunnel, 'x-forwarded-proto': 'https', 'content-type': 'application/x-www-form-urlencoded', cookie: owner }, body });
     assert.deepEqual(auth.users.get('Pal').roles, ['plan-editor']); // неизвестная роль отброшена
     await post('/account/roles', { name: 'Тестовая', color: '#abcdef', perms: 'server.view' }, owner);
-    assert.ok(auth.roles.list().some(r => r.name === 'Тестовая' && r.perms[0] === 'server.view'));
+    assert.ok(auth.roles.list().some(r => r.name === 'Тестовая' && r.perms.join() === 'server.status,server.visits,server.errors'));
     await auth.users.setPassword('Pal', 'pal-pass-1');
     const pal = cookieOf(await post('/login', { name: 'Pal', password: 'pal-pass-1' }));
     const mine = await (await fetch(`${base}/account`, { headers: { ...viaTunnel, cookie: pal } })).text();

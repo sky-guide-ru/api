@@ -153,12 +153,12 @@ export function createPlanGraph({ file = '', core, makeCtx, clock = () => Date.n
   return { snapshot, check, draft, states, save, rollback, history, preview };
 }
 
-export function mountPlanGraph(app, { express, requireAdmin, requireEditor = requireAdmin, graph, viewFor, whoami = () => 'владелец' }) {
+export function mountPlanGraph(app, { express, requireAdmin, requireEditor = requireAdmin, requireViewer = requireEditor, graph, viewFor, whoami = () => 'владелец' }) {
   const json = express.json({ limit: '1mb' });
   const nc = res => res.set('Cache-Control', 'no-store');
   const fail = (res, r) => nc(res).status(r.status || 400).json({ errors: r.errors });
-  app.get('/api/admin/plan-graph', requireEditor, (req, res) => nc(res).json(graph.snapshot()));
-  app.get('/api/admin/plan-graph/history', requireEditor, (req, res) => nc(res).json({ history: graph.history() }));
+  app.get('/api/admin/plan-graph', requireViewer, (req, res) => nc(res).json(graph.snapshot()));
+  app.get('/api/admin/plan-graph/history', requireViewer, (req, res) => nc(res).json({ history: graph.history() }));
   // проверка и черновик: ошибки и, если их нет, граф с описаниями нод для холста (слой ещё не сохранён)
   app.post('/api/admin/plan-graph/check', requireEditor, json, (req, res) => nc(res).json(graph.draft(req.body?.overlay, whoami(req))));
   app.post('/api/admin/plan-graph/preview', requireEditor, json, async (req, res) => {
