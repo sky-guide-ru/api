@@ -323,3 +323,18 @@ test('маршруты споров: решение только с правом
     assert.deepEqual((await (await fetch(`${base}/api/admin/catalog/find?q=hyp`)).json()).items.map(x => x.id), ['HYPERION']);
   } finally { srv.close(); }
 });
+
+test('после второй сборки пересчёт профилей идёт в фоне, итог — в строку истории', async () => {
+  let job;
+  const impact = { runs: [], run(j) { this.runs.push(j); setImmediate(() => j.done({ total: 3, problems: 0, cycles: 0, sameInputs: true, profiles: [] })); return Promise.resolve(); }, status: () => ({ running: false }), latest: () => ({ total: 3 }), report: () => null };
+  ({ job } = makeJob({ impact }));
+  await job.run();
+  assert.equal(impact.runs.length, 0, 'первой сборке сравнивать не с чем');
+  await job.run({ reason: 'вручную' });
+  assert.equal(impact.runs.length, 1);
+  await new Promise(r => setImmediate(r));
+  assert.equal(job.status().history[0].impact.total, 3);
+  assert.equal(job.impactView().report.total, 3);
+  job.rerunImpact();
+  assert.equal(impact.runs.length, 2);
+});

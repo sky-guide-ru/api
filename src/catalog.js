@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { impactSummary } from './catalog-impact.js';
 
 const DAY = 24 * 3600_000;
 const ITEM = '*item'; // правка «вещь пропала целиком» (core catalog/watch.js ITEM)
@@ -24,6 +25,8 @@ const SHOWN = 500; // сколько вошедших правок каждог�
  *   watch?: { watchDiff: Function, holdUnreviewed: Function, annotate?: Function, FIELD_LABEL?: object },
  *   disputes?: { listDisputes, applyDisputeDecisions, validateDecision, healthReport, healthItems, findItems } (core catalog/disputes.js),
  *   patchesFor?: (id: string) => object[], lastPatchAt?: () => number|null,
+ *   mentions?: () => [{ id, date, title, source, items: [{ id, name }] }] — посты Hypixel и названные в них вещи (оценка, не пересчёт),
+ *   impact?: ReturnType<createImpactRunner> (api catalog-impact.js): пересчёт контрольных профилей после сборки в отдельном процессе,
  * }} o
  * disputes: споры Hypixel и NEU (редкость, статы) и решения владельца по ним — review.disputes; применяются к каждой сборке.
  * patchesFor — посты Hypixel, которые называют вещь; lastPatchAt — время последнего вышедшего патча: если данные Hypixel старше, спор не решается в его пользу.
@@ -107,6 +110,7 @@ export function createCatalogJob(o) {
           const auto = [...d.hypixel.map(c => [c, 'hypixel']), ...(d.cosmetic || []).map(c => [c, 'cosmetic']), ...(d.code || []).map(c => [c, 'code'])];
           nextReview.log = [...auto.map(([c, why]) => ({ at: clock(), version: next.version, why, key: c.key, id: c.id, field: c.field, from: c.from, category: c.category, summary: c.summary, before: c.before, after: c.after })), ...(review.log || [])].slice(0, LOG);
         }
+        const prevVersion = cat?.version || null;
         if (dir) {
           fs.mkdirSync(dir, { recursive: true });
           if (cat) writeAtomic('catalog-prev.json.gz', zlib.gzipSync(JSON.stringify(cat)));
@@ -118,6 +122,8 @@ export function createCatalogJob(o) {
         const r = next.report;
         history = [{ version: next.version, at: next.builtAt, ms: clock() - t0, reason, items: r.totals.items, sources: r.totals.sources, nodes: r.totals.nodes, edges: r.totals.edges, noSource: r.noSource.withoutText, unresolved: r.unresolved.count, added: r.diff?.addedCount ?? null }, ...history].slice(0, HISTORY);
         if (dir) writeAtomic('history.json', JSON.stringify(history));
+        // что сборка изменит в расчётах сайта: контрольные профили пересчитываются в фоне, итог — в строку истории
+        if (o.impact && dir && prevVersion) startImpact(prevVersion, next.version);
         lastError = null;
         log(`[справочник] ${next.version}: ${r.totals.items} вещей, ${r.totals.edges} связей, ${clock() - t0} мс`);
         return history[0];
@@ -128,6 +134,33 @@ export function createCatalogJob(o) {
       } finally { running = null; }
     })();
     return running;
+  }
+
+  /** Пересчёт контрольных профилей прошлой и новой сборки (api catalog-impact.js) */
+  function startImpact(from, to) {
+    return o.impact.run({ prevFile: file('catalog-prev.json.gz'), nextFile: file('catalog.json.gz'), from, to, done: rep => {
+      const h = history.find(x => x.version === to);
+      if (!h || !rep) return;
+      h.impact = impactSummary(rep);
+      writeAtomic('history.json', JSON.stringify(history));
+    } });
+  }
+  /** Итог пересчёта: последний или для версии; плюс идёт ли сейчас */
+  function impactView(version) {
+    if (!o.impact) return { enabled: false };
+    const rep = version ? o.impact.report(version) : o.impact.latest();
+    // оценка по постам Hypixel (вещи, названные в тексте) — отдельно от подтверждённого пересчёта
+    let mentions = [];
+    try { mentions = (o.mentions?.() || []).slice(0, 6); } catch { mentions = []; }
+    return { enabled: true, status: o.impact.status(), report: rep, mentions };
+  }
+  /** Пересчитать вручную: текущая сборка против прошлой */
+  function rerunImpact() {
+    if (!o.impact || !dir || !cat) throw Object.assign(new Error('пересчёт профилей не подключён'), { status: 400 });
+    const prev = readGz('catalog-prev.json.gz');
+    if (!prev) throw Object.assign(new Error('прошлой сборки нет: сравнивать не с чем'), { status: 400 });
+    startImpact(prev.version, cat.version);
+    return o.impact.status();
   }
 
   /** Собран другой версией core (справочник меняется вместе с core) */
@@ -295,10 +328,10 @@ export function createCatalogJob(o) {
   const safeHealth = () => { try { return health(); } catch (e) { console.warn('[справочник] показатели:', e.message); return null; } };
 
   return {
-    run, due, checkHypixel, decide, verdict, queue, watchView, detail, acceptGuard, disputesView, disputeDetail, decideDispute, health, healthList, find,
+    run, due, checkHypixel, decide, verdict, queue, watchView, detail, acceptGuard, disputesView, disputeDetail, decideDispute, health, healthList, find, impactView, rerunImpact,
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
-    status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history,
+    status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history, impact: o.impact ? o.impact.status() : null,
       hypixel: { updatedAt: cat?.inputs?.hypixel || null, checkedAt: hyCheckedAt || null, everyMin: o.watchEveryMin || 15 }, watch: watchView(), health: safeHealth() }),
     report: () => cat?.report || null,
     item: id => cat?.items?.[id] || cat?.items?.[String(id).toUpperCase()] || null,
@@ -329,6 +362,8 @@ export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requir
   app.get('/api/admin/catalog/disputes/:key', need('catalog.report'), wrap(req => job.disputeDetail(req.params.key)));
   app.post('/api/admin/catalog/disputes/:key', need('catalog.review'), json, wrap(req => job.decideDispute(req.params.key, req.body || {}, req.user?.name || req.user?.id || 'owner')));
   // Показатели достоверности и вещи каждого показателя; поиск вещи по id и названию
+  app.get('/api/admin/catalog/impact', need('catalog.report'), wrap(req => job.impactView(req.query.version ? String(req.query.version) : null)));
+  app.post('/api/admin/catalog/impact/run', need('catalog.rebuild'), wrap(() => job.rerunImpact()));
   app.get('/api/admin/catalog/health', need('catalog.report'), wrap(() => job.health()));
   app.get('/api/admin/catalog/health/:metric', need('catalog.report'), wrap(req => job.healthList(req.params.metric)));
   app.get('/api/admin/catalog/find', need('catalog.report'), wrap(req => ({ items: job.find(String(req.query.q || '').slice(0, 80)) })));

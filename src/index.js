@@ -15,6 +15,7 @@ import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { config } from '@sky-guide/core/config.js';
 import { neu, loadNeu, getItem, itemName } from '@sky-guide/core/neu.js';
 import { auctionCacheSize } from '@sky-guide/core/prices.js';
@@ -122,6 +123,7 @@ import { tx } from '@sky-guide/core/i18n/msg.js';
 import { createV1 } from './v1/index.js';
 import { createMcp, internalSecret } from './mcp/index.js';
 import { createCatalogJob, mountCatalogRoutes } from './catalog.js';
+import { createImpactRunner } from './catalog-impact.js';
 import { createHypixelNewsJob, mountHypixelNewsRoutes } from './hypixel-news.js';
 import { getJson } from '@sky-guide/core/http.js';
 import { GUIDES as GUIDE_LIST } from '@sky-guide/core/guides/index.js';
@@ -770,11 +772,19 @@ mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAd
 // граф плана берёт источники вещей и узлы из справочника: подхватываем каждую новую сборку
 let planCat = null;
 function planCatalog() { let c = null; try { c = catalogJob.get(); } catch { c = null; } if (c && c !== planCat) { corePlan.setCatalog(c); planCat = c; } }
+// пересчёт контрольных профилей после сборки (core catalog/impact-run.js): в отдельном процессе, сайт не ждёт; старый core без него — выключен
+const impactScript = (() => { try { const f = fileURLToPath(import.meta.resolve('@sky-guide/core/catalog/impact-run.js')); return fs.existsSync(f) ? f : null; } catch { return null; } })();
+const catalogImpact = impactScript ? createImpactRunner({
+  dir: path.join(config.dataDir, 'catalog'), script: impactScript, neuZip: () => path.join(config.dataDir, 'neu-repo.zip'),
+  // один снимок цен для обеих версий справочника: Bazaar и самый дешёвый BIN
+  prices: () => ({ at: Date.now(), bazaar: [...prices.bazaar], bin: [...prices.bin].map(([id, b]) => [id, { price: b.price, count: b.count }]) }),
+}) : null;
 const catalogJob = createCatalogJob({
-  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu,
+  dataDir: config.dataDir, impact: catalogImpact, coreVersion: corePkg.version || null, neu: () => neu,
   watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, watchGuard: catalogCore.watchGuard, holdUnreviewed: catalogCore.holdUnreviewed, annotate: catalogCore.annotate, FIELD_LABEL: catalogCore.FIELD_LABEL } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
   disputes: catalogCore.listDisputes ? catalogCore : null, patchesFor: id => patchesOf(id), lastPatchAt: () => lastPatchAt(),
+  mentions: () => livePosts().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 6).map(p => ({ id: p.id, date: p.date, title: p.srcTitle || p.wikiTitle || '', source: p.source || null, items: (touchedOf(p)?.have || []).slice(0, 40).map(x => ({ id: x.id, name: x.name || x.label || x.id })) })),
 });
 mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need, json: express.json({ limit: '4kb' }) });
 // Споры источников в справочнике: какие посты Hypixel называют вещь и когда вышел последний патч (данные Hypixel старше — спор не решается за Hypixel)
