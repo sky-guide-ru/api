@@ -94,7 +94,8 @@ export function createCatalogJob(o) {
             saveReview();
             throw Object.assign(new Error(`сборка отклонена защитой: ${g.reasons.join('; ')}`), { guard: true });
           }
-          else review.guard = null;
+          // обычная сборка прошла: старое подтверждение больше не действует (иначе позже вернувшаяся та же сборка прошла бы сама)
+          else { review.guard = null; review.guardAccept = null; }
         }
         // правки не из Hypixel ждут проверки: до «Принять» в справочнике прошлое значение.
         // Новая версия core: правки из источников, чьи данные не менялись, сделал код core (core watchDiff coreChanged)
@@ -169,8 +170,10 @@ export function createCatalogJob(o) {
   }
 
   /** «Принять сборку»: следующая сборка пройдёт защиту (Hypixel и правда убрал много вещей); пропавшие вещи пойдут в очередь по одной */
-  function acceptGuard() {
+  // hash — отпечаток сборки, которую владелец видел на странице: вкладка могла устареть, а защита — уже отклонить другую
+  function acceptGuard(hash) {
     if (!review.guard) throw Object.assign(new Error('Защита сейчас ничего не держит'), { status: 409 });
+    if (!hash || hash !== review.guard.hash) throw Object.assign(new Error('Защита уже отклонила другую сборку — обновите страницу и проверьте её'), { status: 409, guard: review.guard });
     review.guardAccept = review.guard.hash || null;
     if (!review.guardAccept) throw Object.assign(new Error('У отклонённой сборки нет отпечатка — дождитесь следующей'), { status: 409 });
     saveReview();
@@ -259,7 +262,7 @@ export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requir
   });
   // Защита отклонила сборку, а потеря настоящая: пропустить одну сборку (то же право, что «Принять» правку)
   app.post('/api/admin/catalog/guard/accept', need('catalog.review'), (req, res) => {
-    try { const r = job.acceptGuard(); job.run({ reason: 'вручную' }).catch(() => null); res.json(r); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+    try { const r = job.acceptGuard(String(req.query.hash || '')); job.run({ reason: 'вручную' }).catch(() => null); res.json(r); } catch (e) { res.status(e.status || 500).json({ error: e.message, guard: e.guard ? job.watchView()?.guard ?? null : undefined }); }
   });
   // Одна правка целиком: полные значения «было/стало», карточка вещи, ссылка на источник
   app.get('/api/admin/catalog/review/:key', need('catalog.report'), (req, res) => {

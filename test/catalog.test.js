@@ -217,7 +217,7 @@ test('слежение: обрезанные данные источника —
   assert.match(job.watchView()?.guard?.reasons?.[0] || job.status().lastError.message, /связей графа/);
   assert.equal(await job.checkHypixel(), null, 'после отказа — не чаще раза в час');
   // владелец принял сборку: защита пропускает одну
-  job.acceptGuard();
+  job.acceptGuard(job.watchView().guard.hash);
   tick(1000);
   await job.run();
   assert.notEqual(job.get().version, v);
@@ -238,7 +238,7 @@ test('слежение: «Принять сборку» привязано к с
   await assert.rejects(job.run(), /отклонена защитой/);
   const h1 = job.watchView().guard.hash;
   assert.ok(h1, 'у отклонённой сборки есть отпечаток');
-  job.acceptGuard();
+  job.acceptGuard(h1);
   assert.equal(job.watchView().guard.accepted, true);
   keep = 0.25; tick(1000);
   await assert.rejects(job.run(), /отклонена защитой/, 'другая сборка — подтверждение не действует');
@@ -246,12 +246,52 @@ test('слежение: «Принять сборку» привязано к с
   assert.notEqual(job.watchView().guard.hash, h1);
   assert.equal(job.watchView().guard.accepted, false, 'нужно новое подтверждение');
   // подтверждена именно эта сборка — проходит одна, ровно она
-  job.acceptGuard();
+  job.acceptGuard(job.watchView().guard.hash);
   tick(1000);
   await job.run();
   assert.equal(job.get().edges.length, Math.floor(all * 0.25));
   assert.ok(job.watchView().graph.lost.edges > 0, 'сколько связей пропало — видно на странице');
   assert.equal(job.watchView().guard, null);
+});
+
+test('слежение: устаревшая вкладка — «Принять» с отпечатком другой сборки отклоняется (409)', async () => {
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const watch = { watchDiff: core.watchDiff, watchGuard: core.watchGuard, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL };
+  let keep = 1;
+  const build = a => { const c = buildCatalog(a); c.edges = c.edges.slice(0, Math.floor(c.edges.length * keep)); return c; };
+  const { job, tick } = makeJob({ watch, build });
+  await job.run();
+  const v = job.get().version;
+  keep = 0.5; tick(1000);
+  await assert.rejects(job.run(), /отклонена защитой/);
+  const seen = job.watchView().guard.hash; // владелец открыл страницу со сборкой A
+  keep = 0.25; tick(1000);
+  await assert.rejects(job.run(), /отклонена защитой/); // сервер уже отклонил B
+  assert.throws(() => job.acceptGuard(seen), e => e.status === 409 && /другую сборку/.test(e.message));
+  assert.throws(() => job.acceptGuard(''), e => e.status === 409, 'без отпечатка не принимается');
+  assert.equal(job.watchView().guard.accepted, false);
+  tick(1000);
+  await assert.rejects(job.run(), /отклонена защитой/, 'B не подтверждена');
+  assert.equal(job.get().version, v);
+});
+
+test('слежение: подтверждение сгорает после обычной успешной сборки — вернувшаяся A снова ждёт', async () => {
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const watch = { watchDiff: core.watchDiff, watchGuard: core.watchGuard, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL };
+  let keep = 1;
+  const build = a => { const c = buildCatalog(a); c.edges = c.edges.slice(0, Math.floor(c.edges.length * keep)); return c; };
+  const { job, tick } = makeJob({ watch, build });
+  await job.run();
+  keep = 0.5; tick(1000);
+  await assert.rejects(job.run(), /отклонена защитой/);
+  job.acceptGuard(job.watchView().guard.hash); // подтверждена A
+  keep = 1; tick(1000);
+  await job.run(); // источник починился: обычная сборка прошла
+  const v = job.get().version;
+  assert.equal(job.watchView().guard, null);
+  keep = 0.5; tick(1000);
+  await assert.rejects(job.run(), /отклонена защитой/, 'та же A позже — снова нужно подтверждение');
+  assert.equal(job.get().version, v);
 });
 
 test('слежение: новая версия core — правки кода входят, правки обновившегося источника держатся', async () => {
