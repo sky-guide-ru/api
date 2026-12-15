@@ -66,7 +66,7 @@ export function createCatalogJob(o) {
         if (o.coreVersion) next.core = o.coreVersion;
         // правки не из Hypixel ждут проверки: до «Принять» в справочнике прошлое значение
         if (o.watch && cat) {
-          const d = o.watch.watchDiff(cat, next);
+          const d = o.watch.watchDiff(cat, next, { decisions: review.decisions });
           const other = o.watch.holdUnreviewed(next, cat, d.other, review.decisions);
           review.watch = { at: clock(), from: cat.version, hypixel: d.hypixel, other, cosmetic: d.cosmetic || [] };
           saveReview();
@@ -108,17 +108,17 @@ export function createCatalogJob(o) {
 
   /** Решение по правке: принять (значение входит сразу) или отклонить (остаётся прошлое) */
   function decide(key, act) {
-    const ch = review.watch?.other?.find(c => c.key === key);
+    // косметика уже на сайте: её можно только отклонить (вернуть прежнее значение)
+    const cosm = review.watch?.cosmetic?.find(c => c.key === key);
+    const ch = review.watch?.other?.find(c => c.key === key) || cosm;
     if (!ch) throw Object.assign(new Error('Правка не найдена'), { status: 404 });
     if (!['accept', 'reject'].includes(act)) throw Object.assign(new Error('Нет такого действия'), { status: 400 });
     ch.status = review.decisions[key] = act === 'accept' ? 'accepted' : 'rejected';
     ch.decidedAt = clock();
-    if (act === 'accept' && cat?.items?.[ch.id]) {
-      const c = cat.items[ch.id];
-      if (ch.after == null) delete c[ch.field]; else c[ch.field] = ch.after;
-      if (c.from) c.from[ch.field] = ch.from;
-      saveCat();
-    }
+    const c = cat?.items?.[ch.id];
+    const put = (v, from) => { if (v == null) delete c[ch.field]; else c[ch.field] = v; if (c.from && from) c.from[ch.field] = from; saveCat(); };
+    if (c && act === 'accept' && !cosm) put(ch.after, ch.from);
+    if (c && act === 'reject' && cosm) put(ch.before, null);
     saveReview();
     return ch;
   }
@@ -133,6 +133,10 @@ export function createCatalogJob(o) {
   }
 
   const FIELD_RU = o.watch?.FIELD_LABEL || {};
+  // вердикт Claude ищется и по ключу прошлых версий (до отпечатка без порядка ключей)
+  const verdictOf = c => review.verdicts[c.key] || (c.legacyKey && review.verdicts[c.legacyKey]) || null;
+  const ORDER = { suspicious: 0, critical: 1, significant: 2, cosmetic: 3 };
+  const byCat = (a, b) => (ORDER[a.category] ?? 4) - (ORDER[b.category] ?? 4);
   // правки из review.json прошлых версий без категории и «Было → Стало»: дописать один раз (core watch-diff.js annotate)
   const annotated = new WeakSet();
   const ensure = w => {
@@ -146,19 +150,19 @@ export function createCatalogJob(o) {
   const slimOps = ops => (ops || []).slice(0, 12).map(({ value, ...x }) => x);
   const row = (c, status) => ({
     id: c.key, item: c.id, name: c.name, field: c.field, title: `${c.name} · ${FIELD_RU[c.field] || c.field}`,
-    text: `${c.summary || ''}${review.verdicts[c.key]?.why ? ` · Claude: ${review.verdicts[c.key].why}` : ''}`,
+    text: `${c.summary || ''}${verdictOf(c)?.why ? ` · Claude: ${verdictOf(c).why}` : ''}`,
     from: c.from, status, category: c.category || null, reasons: c.reasons || [], diff: slimOps(c.diff), more: Math.max(0, (c.diff?.length || 0) - 12),
   });
   const stateOf = c => (c.status === 'accepted' || c.status === 'rejected' ? c.status
-    : review.verdicts[c.key]?.verdict === 'ok' ? 'checked' : review.verdicts[c.key]?.verdict === 'conflict' ? 'conflict' : 'unchecked');
+    : verdictOf(c)?.verdict === 'ok' ? 'checked' : verdictOf(c)?.verdict === 'conflict' ? 'conflict' : 'unchecked');
   const count = l => l.reduce((m, r) => { if (r.category) m[r.category] = (m[r.category] || 0) + 1; return m; }, {});
   /** Для страницы: правки с прошлой сборки, очередь проверки, косметика отдельно */
   function watchView() {
     const w = ensure(review.watch);
     if (!w) return null;
-    // косметика из прошлых сборок (до разделения) в очереди не стоит
-    const other = w.other.filter(c => c.category !== 'cosmetic').map(c => row(c, stateOf(c)));
-    const cosmetic = [...(w.cosmetic || []), ...w.other.filter(c => c.category === 'cosmetic')].map(c => row(c, 'applied'));
+    // в other и косметика из прошлых сборок, и отклонённая владельцем: она придержана, решение за владельцем
+    const other = w.other.map(c => row(c, stateOf(c))).sort(byCat);
+    const cosmetic = (w.cosmetic || []).map(c => row(c, c.status === 'rejected' ? 'rejected' : 'applied'));
     return { at: w.at, from: w.from, hypixel: w.hypixel.map(c => row(c, 'applied')), other, cosmetic,
       pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length, categories: count(other) };
   }
@@ -170,10 +174,10 @@ export function createCatalogJob(o) {
     const card = cat?.items?.[c.id] || null;
     const src = { neu: `https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO/blob/master/items/${encodeURIComponent(c.id)}.json` }[c.from] || (c.from === 'wiki' ? card?.wiki || null : null);
     return { key: c.key, id: c.id, name: c.name, field: c.field, from: c.from, category: c.category, reasons: c.reasons, before: c.before, after: c.after,
-      diff: (c.diff || []).map(({ value, ...x }) => x), status: stateOf(c), verdict: review.verdicts[c.key] || null, card, source: src };
+      diff: (c.diff || []).map(({ value, ...x }) => x), status: stateOf(c), verdict: verdictOf(c), card, source: src };
   }
   /** Очередь для Claude: правки без вердикта и решения (косметика сюда не идёт) */
-  const queue = () => (ensure(review.watch)?.other || []).filter(c => !c.status || c.status === 'wait').filter(c => !review.verdicts[c.key]).filter(c => c.category !== 'cosmetic')
+  const queue = () => (ensure(review.watch)?.other || []).filter(c => !c.status || c.status === 'wait').filter(c => !verdictOf(c)).filter(c => c.category !== 'cosmetic').sort(byCat)
     .map(c => ({ key: c.key, id: c.id, name: c.name, field: c.field, from: c.from, category: c.category || null, reasons: c.reasons || [], summary: c.summary || null, before: c.before, after: c.after, hypixel: cat?.items?.[c.id]?.from ? Object.fromEntries(Object.entries(cat.items[c.id]).filter(([f]) => cat.items[c.id].from?.[f] === 'hypixel')) : null }));
 
   return {

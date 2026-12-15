@@ -195,4 +195,8 @@ test('слежение: категории, «Было → Стало», кос�
   assert.equal(d.card.name, 'Hyperion');
   assert.match(d.source, /NotEnoughUpdates-REPO\/blob\/master\/items\/HYPERION\.json/);
   assert.throws(() => job.detail('nope'), /не найдена/);
+  // косметику можно отклонить: вернётся прежнее значение, в следующей сборке она придержана
+  job.decide(w.cosmetic[0].id, 'reject');
+  assert.deepEqual(job.item('HYPERION').effects, ['Deals +10% damage.', 'Right-click to equip!']);
+  assert.equal(job.watchView().cosmetic[0].status, 'rejected');
 });
