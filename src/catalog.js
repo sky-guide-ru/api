@@ -18,9 +18,10 @@ const HISTORY = 30;
  *   loadWiki?: () => Promise<{ data?: object }>,
  *   build: Function, price?: Function, every?: number, clock?: () => number, log?: Function,
  *   coreVersion?: string|null,
- *   watch?: { watchDiff: Function, holdUnreviewed: Function },
+ *   watch?: { watchDiff: Function, holdUnreviewed: Function, annotate?: Function, FIELD_LABEL?: object },
  * }} o
- * watch (core catalog/watch.js): правки из Hypixel входят сразу, из NEU/SkyHanni/вики держатся на прошлом значении до «Принять».
+ * watch (core catalog/watch.js, watch-diff.js): правки из Hypixel входят сразу, из NEU/SkyHanni/вики держатся на прошлом значении до «Принять».
+ * Подозрительные (обрезанный, битый текст, массовое исчезновение) ждут проверки из любого источника; косметические входят сразу отдельным списком.
  * Решения и вердикты Claude — data/catalog/review.json.
  */
 export function createCatalogJob(o) {
@@ -67,7 +68,7 @@ export function createCatalogJob(o) {
         if (o.watch && cat) {
           const d = o.watch.watchDiff(cat, next);
           const other = o.watch.holdUnreviewed(next, cat, d.other, review.decisions);
-          review.watch = { at: clock(), from: cat.version, hypixel: d.hypixel, other };
+          review.watch = { at: clock(), from: cat.version, hypixel: d.hypixel, other, cosmetic: d.cosmetic || [] };
           saveReview();
         }
         if (dir) {
@@ -131,44 +132,52 @@ export function createCatalogJob(o) {
     return review.verdicts[key];
   }
 
-  const FIELD_RU = { name: 'название', rarity: 'редкость', category: 'тип', stats: 'статы', tieredStats: 'статы по уровням', requires: 'требования', gemSlots: 'слоты камней',
-    stars: 'звёзды', abilities: 'способности', setBonus: 'бонус сета', npcSell: 'цена у NPC', museum: 'музей', obtainment: 'как получить', slayerReq: 'требование Slayer',
-    gameStage: 'этап игры', effects: 'описание' };
-  const short = v => { const t = v == null ? '—' : typeof v === 'string' ? v : JSON.stringify(v); return t.length > 80 ? `${t.slice(0, 77)}…` : t; };
-  const statName = k => k.split('_').map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
-  const clean = s => String(s).replace(/§./g, '');
-  /** Разница по-человечески: «Magic Find 4 → 5», для списков строк — что убрали и что добавили */
-  function delta(a, b) {
-    const obj = v => v && typeof v === 'object' && !Array.isArray(v);
-    if (obj(a) || obj(b)) {
-      const keys = [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].filter(k => JSON.stringify(a?.[k]) !== JSON.stringify(b?.[k]));
-      return keys.slice(0, 4).map(k => `${statName(k)} ${a?.[k] ?? '—'} → ${b?.[k] ?? '—'}`).join(', ') + (keys.length > 4 ? ` и ещё ${keys.length - 4}` : '');
-    }
-    if (Array.isArray(a) || Array.isArray(b)) {
-      const A = (a || []).map(clean), B = (b || []).map(clean);
-      const add = B.filter(x => !A.includes(x)), del = A.filter(x => !B.includes(x));
-      const q = x => `«${x.length > 60 ? `${x.slice(0, 57)}…` : x}»`;
-      return [add.length ? `добавлено: ${add.slice(0, 2).map(q).join(', ')}${add.length > 2 ? ` и ещё ${add.length - 2}` : ''}` : '',
-        del.length ? `убрано: ${del.slice(0, 2).map(q).join(', ')}${del.length > 2 ? ` и ещё ${del.length - 2}` : ''}` : ''].filter(Boolean).join('; ') || 'изменён порядок';
-    }
-    return `${short(a)} → ${short(b)}`;
-  }
-  const row = (c, status) => ({ id: c.key, title: `${c.name} · ${FIELD_RU[c.field] || c.field}`, text: `${delta(c.before, c.after)}${review.verdicts[c.key]?.why ? ` · Claude: ${review.verdicts[c.key].why}` : ''}`, from: c.from, status });
+  const FIELD_RU = o.watch?.FIELD_LABEL || {};
+  // правки из review.json прошлых версий без категории и «Было → Стало»: дописать один раз (core watch-diff.js annotate)
+  const annotated = new WeakSet();
+  const ensure = w => {
+    if (!w || annotated.has(w) || !o.watch?.annotate) return w;
+    const all = [...(w.hypixel || []), ...(w.other || []), ...(w.cosmetic || [])];
+    if (all.some(c => !c.category)) o.watch.annotate(all);
+    annotated.add(w);
+    return w;
+  };
+  // для страницы: без самих значений (их отдаёт detail), «Было → Стало» по частям
+  const slimOps = ops => (ops || []).slice(0, 12).map(({ value, ...x }) => x);
+  const row = (c, status) => ({
+    id: c.key, item: c.id, name: c.name, field: c.field, title: `${c.name} · ${FIELD_RU[c.field] || c.field}`,
+    text: `${c.summary || ''}${review.verdicts[c.key]?.why ? ` · Claude: ${review.verdicts[c.key].why}` : ''}`,
+    from: c.from, status, category: c.category || null, reasons: c.reasons || [], diff: slimOps(c.diff), more: Math.max(0, (c.diff?.length || 0) - 12),
+  });
   const stateOf = c => (c.status === 'accepted' || c.status === 'rejected' ? c.status
     : review.verdicts[c.key]?.verdict === 'ok' ? 'checked' : review.verdicts[c.key]?.verdict === 'conflict' ? 'conflict' : 'unchecked');
-  /** Для страницы: правки с прошлой сборки, очередь проверки */
+  const count = l => l.reduce((m, r) => { if (r.category) m[r.category] = (m[r.category] || 0) + 1; return m; }, {});
+  /** Для страницы: правки с прошлой сборки, очередь проверки, косметика отдельно */
   function watchView() {
-    const w = review.watch;
+    const w = ensure(review.watch);
     if (!w) return null;
-    const other = w.other.map(c => row(c, stateOf(c)));
-    return { at: w.at, from: w.from, hypixel: w.hypixel.map(c => row(c, 'applied')), other, pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length };
+    // косметика из прошлых сборок (до разделения) в очереди не стоит
+    const other = w.other.filter(c => c.category !== 'cosmetic').map(c => row(c, stateOf(c)));
+    const cosmetic = [...(w.cosmetic || []), ...w.other.filter(c => c.category === 'cosmetic')].map(c => row(c, 'applied'));
+    return { at: w.at, from: w.from, hypixel: w.hypixel.map(c => row(c, 'applied')), other, cosmetic,
+      pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length, categories: count(other) };
   }
-  /** Очередь для Claude: правки без вердикта и решения */
-  const queue = () => (review.watch?.other || []).filter(c => !c.status || c.status === 'wait').filter(c => !review.verdicts[c.key])
-    .map(c => ({ key: c.key, id: c.id, name: c.name, field: c.field, from: c.from, before: c.before, after: c.after, hypixel: cat?.items?.[c.id]?.from ? Object.fromEntries(Object.entries(cat.items[c.id]).filter(([f]) => cat.items[c.id].from?.[f] === 'hypixel')) : null }));
+  /** Одна правка целиком: значения до и после, разбор, карточка вещи сейчас и где смотреть источник */
+  function detail(key) {
+    const w = ensure(review.watch);
+    const c = [...(w?.other || []), ...(w?.hypixel || []), ...(w?.cosmetic || [])].find(x => x.key === key);
+    if (!c) throw Object.assign(new Error('Правка не найдена'), { status: 404 });
+    const card = cat?.items?.[c.id] || null;
+    const src = { neu: `https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO/blob/master/items/${encodeURIComponent(c.id)}.json` }[c.from] || (c.from === 'wiki' ? card?.wiki || null : null);
+    return { key: c.key, id: c.id, name: c.name, field: c.field, from: c.from, category: c.category, reasons: c.reasons, before: c.before, after: c.after,
+      diff: (c.diff || []).map(({ value, ...x }) => x), status: stateOf(c), verdict: review.verdicts[c.key] || null, card, source: src };
+  }
+  /** Очередь для Claude: правки без вердикта и решения (косметика сюда не идёт) */
+  const queue = () => (ensure(review.watch)?.other || []).filter(c => !c.status || c.status === 'wait').filter(c => !review.verdicts[c.key]).filter(c => c.category !== 'cosmetic')
+    .map(c => ({ key: c.key, id: c.id, name: c.name, field: c.field, from: c.from, category: c.category || null, reasons: c.reasons || [], summary: c.summary || null, before: c.before, after: c.after, hypixel: cat?.items?.[c.id]?.from ? Object.fromEntries(Object.entries(cat.items[c.id]).filter(([f]) => cat.items[c.id].from?.[f] === 'hypixel')) : null }));
 
   return {
-    run, due, checkHypixel, decide, verdict, queue, watchView,
+    run, due, checkHypixel, decide, verdict, queue, watchView, detail,
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
     status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history,
@@ -187,6 +196,10 @@ export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requir
   app.post('/api/admin/catalog/rebuild', need('catalog.rebuild'), (req, res) => {
     job.run({ reason: 'вручную' }).catch(() => null);
     res.status(202).json({ ok: true, running: true });
+  });
+  // Одна правка целиком: полные значения «было/стало», карточка вещи, ссылка на источник
+  app.get('/api/admin/catalog/review/:key', need('catalog.report'), (req, res) => {
+    try { res.set('Cache-Control', 'no-store').json(job.detail(req.params.key)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });
   // Правки из NEU/SkyHanni/вики: «Принять» / «Отклонить» (право catalog.review; пока прав нет — только владелец)
   app.post('/api/admin/catalog/review/:key/:act', need('catalog.review'), (req, res) => {

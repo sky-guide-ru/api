@@ -66,6 +66,7 @@
 ## /api/admin
 
 - `GET /api/admin/catalog`
+- `GET /api/admin/catalog/review/:key`
 - `GET /api/admin/discord`
 - `GET /api/admin/feedback`
 - `GET /api/admin/feedback/:id/shot`

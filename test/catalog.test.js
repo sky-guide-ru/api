@@ -161,3 +161,38 @@ test('слежение: правка из NEU держится до «Приня
   assert.equal(job.status().watch.pending, 0);
   assert.throws(() => job.decide('nope', 'accept'), /не найдена/);
 });
+
+// «Было → Стало» и категории правок (core catalog/watch-diff.js): реальный модуль core, не подделка
+test('слежение: категории, «Было → Стало», косметика отдельно, полные данные правки', async () => {
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const watch = { watchDiff: core.watchDiff, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL };
+  const ab = (name, desc) => [{ kind: 'ability', name, trigger: 'RIGHT CLICK', button: 'right', desc }];
+  let edit = null;
+  const build = a => { const c = buildCatalog(a); if (edit) edit(c); return c; };
+  const { job, tick } = makeJob({ watch, build });
+  edit = c => { const h = c.items.HYPERION; h.abilities = ab('Wither Impact', 'Teleports 10 blocks.'); h.effects = ['Deals +10% damage.', 'Right-click to equip!']; h.from = { ...h.from, abilities: 'neu', effects: 'neu' }; };
+  await job.run();
+  edit = c => { const h = c.items.HYPERION; h.abilities = ab('Shadow Fury', 'Rapidly teleports.'); h.effects = ['Deals +10% damage.']; h.from = { ...h.from, abilities: 'neu', effects: 'neu' }; };
+  tick(1000);
+  await job.run();
+  const w = job.watchView();
+  const row = w.other.find(r => r.field === 'abilities');
+  assert.equal(row.category, 'critical');
+  assert.ok(!row.text.includes('[object Object]') && !row.text.includes('порядок'), row.text);
+  assert.match(row.text, /Wither Impact.*→.*Shadow Fury/);
+  assert.ok(row.diff[0].words.some(x => x.t === 'add'));
+  assert.equal(row.title, 'Hyperion · способности');
+  assert.equal(w.cosmetic.length, 1, 'Right-click — косметика, вне очереди');
+  assert.equal(w.other.filter(r => r.field === 'effects').length, 0);
+  assert.deepEqual(w.categories, { critical: 1 });
+  assert.equal(job.item('HYPERION').abilities[0].name, 'Wither Impact', 'до «Принять» — прошлое значение');
+  assert.deepEqual(job.item('HYPERION').effects, ['Deals +10% damage.'], 'косметика входит сразу');
+  assert.ok(job.queue().every(c => c.category !== 'cosmetic'));
+  assert.equal(job.queue()[0].category, 'critical');
+  const d = job.detail(row.id);
+  assert.equal(d.before[0].name, 'Wither Impact');
+  assert.equal(d.after[0].name, 'Shadow Fury');
+  assert.equal(d.card.name, 'Hyperion');
+  assert.match(d.source, /NotEnoughUpdates-REPO\/blob\/master\/items\/HYPERION\.json/);
+  assert.throws(() => job.detail('nope'), /не найдена/);
+});
