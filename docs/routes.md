@@ -40,6 +40,8 @@
 - `GET /api/news/latest`
 - `GET /api/part/:name`
 - `GET /api/route`
+- `GET /api/plan-view`
+- `GET /api/plan-view/branch/:id`
 - `GET /api/player-skin/:uuid`
 - `GET /api/players/stats`
 - `GET /api/quotes`
@@ -83,10 +85,15 @@
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
 - `GET /api/admin/monitor/day/:day`
+- `GET /api/admin/facts`
+- `GET /api/admin/facts/node/:id`
+- `GET /api/admin/facts/search`
+- `GET /api/admin/plan-graph`
+- `GET /api/admin/plan-graph/history`
 - `GET /api/admin/status`
 - `GET /api/admin/surveys`
 - `POST /api/admin/catalog/disputes/:key`
-- `POST /api/admin/catalog/guard/accept`
+- `POST /api/admin/catalog/guard/accept` Параметр `?hash=` — отпечаток увиденной сборки.
 - `POST /api/admin/catalog/impact/run`
 - `POST /api/admin/catalog/rebuild`
 - `POST /api/admin/catalog/review/:key/:act`
@@ -107,10 +114,17 @@
 - `POST /api/admin/monitor/resolve`
 - `POST /api/admin/monitor/test-discord`
 - `POST /api/admin/monitor/test-mail`
+- `POST /api/admin/facts/rollback`
+- `POST /api/admin/plan-graph/check`
+- `POST /api/admin/plan-graph/preview`
+- `POST /api/admin/plan-graph/rollback`
+- `POST /api/admin/plan-graph/states`
 - `PUT /api/admin/discord/feature/:id`
 - `PUT /api/admin/discord/guild`
 - `PUT /api/admin/hypixel-key`
 - `PUT /api/admin/hypixel-news/:id`
+- `PUT /api/admin/facts`
+- `PUT /api/admin/plan-graph`
 - `PUT /api/admin/hypixel-news/ai`
 - `PUT /api/admin/surveys`
 
