@@ -410,9 +410,17 @@ app.use('/v1', createV1({
     steps: (v.analysis?.roadmap || []).filter(s => s.priority > 0).map(v1Step) }),
   // новый расчёт «Что делать» на графе справочника (core plan/view.js): направления, шаги по выбранному, занятия. Пока только здесь, страница сайта его не показывает
   route: (v, q) => routeView(v, q),
-  money: v => {
+  // проверка ?sessions= для /v1 — та же, что разбор в core (calibration.js sessionsQueryError)
+  sessionsError: s => moneyMod.sessionsQueryError?.(s) ?? null,
+  money: (v, q = {}) => {
     const extra = { networth: Number(v.analysis?.gear?.networth?.total) || 0 };
-    const methods = v.analysis?.methods || moneyMod.moneyMethods(v.member, extra);
+    // ?dianaBurrows — своё число нор в час (1–400), как у /api/market/money: тогда способы считаются заново с ним
+    const burrows = Math.round(Number(q.dianaBurrows) || 0);
+    if (burrows > 0 && burrows <= 400) extra.dianaBurrows = burrows;
+    // ?sessions — свои сессии игрока «id:минуты:монеты,…» (суммы за 30 дней из его браузера): способы считаются по ним
+    const sessions = moneyMod.parseSessionsQuery?.(q.sessions) || [];
+    if (sessions.length) extra.sessions = sessions;
+    const methods = (!extra.dianaBurrows && !sessions.length && v.analysis?.methods) || moneyMod.moneyMethods(v.member, extra);
     return { player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
       plan: moneyMod.moneyPlan(v.member, extra, methods), methods };
   },

@@ -291,7 +291,14 @@ export function createV1(d) {
   for (const part of ['summary', 'money']) {
     r.get(`/players/:name/profiles/:profile/${part}`, needKey, wrap(async (req, res) => {
       const v = await view(req, res); if (!v) return;
-      cache(res, 0); res.json(d[part](v));
+      if (part === 'money' && req.query.dianaBurrows != null) {
+        const n = Number(req.query.dianaBurrows);
+        if (!Number.isInteger(n) || n < 1 || n > 400) return fail(res, 400, 'BAD_QUERY', 'dianaBurrows — целое число от 1 до 400');
+      }
+      const sessions = part === 'money' && req.query.sessions != null ? String(req.query.sessions) : undefined;
+      const bad = sessions != null && (sessions.length > 4000 || !/^[a-z0-9:.,-]+$/.test(sessions) ? 'sessions — до 100 записей «id:минуты:монеты» через запятую' : d.sessionsError?.(sessions));
+      if (bad) return fail(res, 400, 'BAD_QUERY', bad);
+      cache(res, 0); res.json(part === 'money' ? d.money(v, { dianaBurrows: req.query.dianaBurrows, sessions }) : d[part](v));
     }));
   }
   r.get('/players/:name/profiles/:profile/plan', needKey, wrap(async (req, res) => {
