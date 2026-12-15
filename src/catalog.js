@@ -7,7 +7,9 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const DAY = 24 * 3600_000;
+const ITEM = '*item'; // правка «вещь пропала целиком» (core catalog/watch.js ITEM)
 const HISTORY = 30;
+const LOG = 2000; // история правок, вошедших без проверки (review.json → log)
 
 /**
  * @param {{
@@ -64,11 +66,27 @@ export function createCatalogJob(o) {
         });
         // версия core, которой собран справочник: после обновления core сборка повторяется сразу, а не через сутки
         if (o.coreVersion) next.core = o.coreVersion;
-        // правки не из Hypixel ждут проверки: до «Принять» в справочнике прошлое значение
+        // защита: источник отдал обрезанные данные (пропали вещи, способы получения, связи графа) — сборку не ставим,
+        // сайт остаётся на прошлой; слежение продолжается, следующая попытка — не раньше чем через час
+        if (o.watch?.watchGuard && cat) {
+          const g = o.watch.watchGuard(cat, next);
+          if (g.block) {
+            review.guard = { at: clock(), version: next.version, reasons: g.reasons, lost: g.lost };
+            saveReview();
+            throw Object.assign(new Error(`сборка отклонена защитой: ${g.reasons.join('; ')}`), { guard: true });
+          }
+          if (review.guard) { review.guard = null; saveReview(); }
+        }
+        // правки не из Hypixel ждут проверки: до «Принять» в справочнике прошлое значение.
+        // Новая версия core: правки из источников, чьи данные не менялись, сделал код core (core watchDiff coreChanged)
         if (o.watch && cat) {
-          const d = o.watch.watchDiff(cat, next, { decisions: review.decisions });
+          const coreChanged = !!(o.coreVersion && cat.core !== o.coreVersion);
+          const d = o.watch.watchDiff(cat, next, { decisions: review.decisions, coreChanged });
           const other = o.watch.holdUnreviewed(next, cat, d.other, review.decisions);
-          review.watch = { at: clock(), from: cat.version, hypixel: d.hypixel, other, cosmetic: d.cosmetic || [] };
+          review.watch = { at: clock(), from: cat.version, coreChanged, hypixel: d.hypixel, other, cosmetic: d.cosmetic || [], code: d.code || [] };
+          // история того, что вошло само (Hypixel, косметика, код core): что было и что стало
+          const auto = [...d.hypixel.map(c => [c, 'hypixel']), ...(d.cosmetic || []).map(c => [c, 'cosmetic']), ...(d.code || []).map(c => [c, 'code'])];
+          review.log = [...auto.map(([c, why]) => ({ at: clock(), version: next.version, why, key: c.key, id: c.id, field: c.field, from: c.from, category: c.category, summary: c.summary, before: c.before, after: c.after })), ...(review.log || [])].slice(0, LOG);
           saveReview();
         }
         if (dir) {
@@ -84,7 +102,7 @@ export function createCatalogJob(o) {
         log(`[справочник] ${next.version}: ${r.totals.items} вещей, ${r.totals.edges} связей, ${clock() - t0} мс`);
         return history[0];
       } catch (e) {
-        lastError = { at: clock(), message: String(e?.message || e), reason };
+        lastError = { at: clock(), message: String(e?.message || e), reason, ...(e?.guard ? { guard: true } : {}) };
         console.warn('[справочник] сборка не удалась:', lastError.message);
         throw e;
       } finally { running = null; }
@@ -100,6 +118,8 @@ export function createCatalogJob(o) {
   /** Hypixel обновил свои данные (lastUpdated предметов) → пересборка сразу, не дожидаясь суток */
   async function checkHypixel() {
     if (running) return null;
+    // сборку отклонила защита: не пересобирать каждые 15 минут, а не чаще раза в час
+    if (lastError?.guard && clock() - lastError.at < 3600_000) return null;
     const items = await o.fetch.items();
     hyCheckedAt = clock();
     if (items?.lastUpdated && cat && cat.inputs?.hypixel !== items.lastUpdated) return run({ reason: 'обновление Hypixel', items });
@@ -117,8 +137,9 @@ export function createCatalogJob(o) {
     ch.decidedAt = clock();
     const c = cat?.items?.[ch.id];
     const put = (v, from) => { if (v == null) delete c[ch.field]; else c[ch.field] = v; if (c.from && from) c.from[ch.field] = from; saveCat(); };
-    if (c && act === 'accept' && !cosm) put(ch.after, ch.from);
-    if (c && act === 'reject' && cosm) put(ch.before, null);
+    if (ch.field === ITEM) { if (act === 'accept' && cat?.items?.[ch.id]) { delete cat.items[ch.id]; saveCat(); } }
+    else if (c && act === 'accept' && !cosm) put(ch.after, ch.from);
+    else if (c && act === 'reject' && cosm) put(ch.before, null);
     saveReview();
     return ch;
   }
@@ -141,7 +162,7 @@ export function createCatalogJob(o) {
   const annotated = new WeakSet();
   const ensure = w => {
     if (!w || annotated.has(w) || !o.watch?.annotate) return w;
-    const all = [...(w.hypixel || []), ...(w.other || []), ...(w.cosmetic || [])];
+    const all = [...(w.hypixel || []), ...(w.other || []), ...(w.cosmetic || []), ...(w.code || [])];
     if (all.some(c => !c.category)) o.watch.annotate(all);
     annotated.add(w);
     return w;
@@ -163,13 +184,13 @@ export function createCatalogJob(o) {
     // в other и косметика из прошлых сборок, и отклонённая владельцем: она придержана, решение за владельцем
     const other = w.other.map(c => row(c, stateOf(c))).sort(byCat);
     const cosmetic = (w.cosmetic || []).map(c => row(c, c.status === 'rejected' ? 'rejected' : 'applied'));
-    return { at: w.at, from: w.from, hypixel: w.hypixel.map(c => row(c, 'applied')), other, cosmetic,
-      pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length, categories: count(other) };
+    return { at: w.at, from: w.from, coreChanged: !!w.coreChanged, hypixel: w.hypixel.map(c => row(c, 'applied')), other, cosmetic, code: (w.code || []).map(c => row(c, 'applied')),
+      pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length, categories: count(other), guard: review.guard || null, logged: (review.log || []).length };
   }
   /** Одна правка целиком: значения до и после, разбор, карточка вещи сейчас и где смотреть источник */
   function detail(key) {
     const w = ensure(review.watch);
-    const c = [...(w?.other || []), ...(w?.hypixel || []), ...(w?.cosmetic || [])].find(x => x.key === key);
+    const c = [...(w?.other || []), ...(w?.hypixel || []), ...(w?.cosmetic || []), ...(w?.code || [])].find(x => x.key === key);
     if (!c) throw Object.assign(new Error('Правка не найдена'), { status: 404 });
     const card = cat?.items?.[c.id] || null;
     const src = { neu: `https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO/blob/master/items/${encodeURIComponent(c.id)}.json` }[c.from] || (c.from === 'wiki' ? card?.wiki || null : null);

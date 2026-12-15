@@ -772,7 +772,7 @@ let planCat = null;
 function planCatalog() { let c = null; try { c = catalogJob.get(); } catch { c = null; } if (c && c !== planCat) { corePlan.setCatalog(c); planCat = c; } }
 const catalogJob = createCatalogJob({
   dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu,
-  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, holdUnreviewed: catalogCore.holdUnreviewed, annotate: catalogCore.annotate, FIELD_LABEL: catalogCore.FIELD_LABEL } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
+  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, watchGuard: catalogCore.watchGuard, holdUnreviewed: catalogCore.holdUnreviewed, annotate: catalogCore.annotate, FIELD_LABEL: catalogCore.FIELD_LABEL } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
 });
 mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need });

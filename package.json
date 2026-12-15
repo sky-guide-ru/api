@@ -20,7 +20,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
     "@fontsource/onest": "^5.3.2",
-    "@sky-guide/core": "github:sky-guide-ru/core#v0.5.69",
+    "@sky-guide/core": "github:sky-guide-ru/core#3c4696e493aa883ccbe5fd99aec36350cc5c9b0a",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",

@@ -200,3 +200,62 @@ test('слежение: категории, «Было → Стало», кос�
   assert.deepEqual(job.item('HYPERION').effects, ['Deals +10% damage.', 'Right-click to equip!']);
   assert.equal(job.watchView().cosmetic[0].status, 'rejected');
 });
+
+// Ревью Codex 15.12: защита от исчезновения, новая версия core, пропавшая вещь
+test('слежение: обрезанные данные источника — сборка отклонена, сайт на прошлой версии', async () => {
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const watch = { watchDiff: core.watchDiff, watchGuard: core.watchGuard, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL };
+  let cut = false;
+  const build = a => { const c = buildCatalog(a); if (cut) c.edges = c.edges.slice(0, Math.floor(c.edges.length / 2)); return c; };
+  const { job, tick } = makeJob({ watch, build });
+  await job.run();
+  const v = job.get().version;
+  cut = true; tick(1000);
+  await assert.rejects(job.run(), /отклонена защитой: связей графа/);
+  assert.equal(job.get().version, v, 'прошлый справочник остаётся');
+  assert.ok(job.status().lastError.guard);
+  assert.match(job.watchView()?.guard?.reasons?.[0] || job.status().lastError.message, /связей графа/);
+  cut = false; tick(1000);
+  await job.run();
+  assert.equal(job.watchView().guard, null, 'нормальная сборка снимает тревогу');
+});
+
+test('слежение: новая версия core — правки кода входят, правки обновившегося источника держатся', async () => {
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const watch = { watchDiff: core.watchDiff, watchGuard: core.watchGuard, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL };
+  let edit = null;
+  const build = a => { const c = buildCatalog(a); if (edit) edit(c); return c; };
+  const set = (desc, bonus, sh) => c => {
+    const h = c.items.HYPERION; h.effects = [desc]; h.setBonus = bonus; h.from = { ...h.from, effects: 'neu', setBonus: 'skyhanni' };
+    c.inputs = { ...c.inputs, neu: 'n1', skyhanni: sh };
+  };
+  const { job, dir } = makeJob({ watch, build, coreVersion: '1' });
+  edit = set('Deals +10% damage.', 'Old bonus', 'k1');
+  await job.run();
+  edit = set('Deals +12% damage.', 'New bonus', 'k2');
+  const next = createCatalogJob({ dataDir: dir, fetch: fetchOk, neu: () => neu, loadSkyhanni: async () => ({ constants: {}, islandGraphs: {} }), build, log: () => {}, watch, coreVersion: '2' });
+  await next.run({ reason: 'новая версия core' });
+  assert.deepEqual(next.item('HYPERION').effects, ['Deals +12% damage.'], 'NEU тот же — правка от кода core входит');
+  assert.equal(next.item('HYPERION').setBonus, 'Old bonus', 'SkyHanni обновился вместе с core — правка ждёт проверки');
+  const w = next.watchView();
+  assert.equal(w.coreChanged, true);
+  assert.deepEqual(w.code.map(r => r.field), ['effects']);
+  assert.deepEqual(w.other.map(r => r.field), ['setBonus']);
+  assert.ok(w.logged >= 1, 'вошедшее без проверки записано в историю');
+});
+
+test('слежение: пропавшая вещь остаётся до «Принять»', async () => {
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const watch = { watchDiff: core.watchDiff, watchGuard: core.watchGuard, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL };
+  let drop = false;
+  const build = a => { const c = buildCatalog(a); if (drop) delete c.items.HYPERION; return c; };
+  const { job, tick } = makeJob({ watch, build });
+  await job.run();
+  drop = true; tick(1000);
+  await job.run();
+  assert.ok(job.item('HYPERION'), 'вещь на сайте до решения');
+  const r = job.watchView().other.find(x => x.item === 'HYPERION');
+  assert.equal(r.field, '*item');
+  job.decide(r.id, 'accept');
+  assert.equal(job.item('HYPERION'), null);
+});
