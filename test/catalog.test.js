@@ -225,6 +225,35 @@ test('слежение: обрезанные данные источника —
   assert.throws(() => job.acceptGuard(), /ничего не держит/);
 });
 
+test('слежение: «Принять сборку» привязано к содержимому — другая обрезанная сборка снова отклоняется', async () => {
+  // сценарий владельца 15.12: 174 связи → пропала половина → «Принять» → пришла другая сборка без трёх четвертей → прошла
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const watch = { watchDiff: core.watchDiff, watchGuard: core.watchGuard, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL };
+  let keep = 1;
+  const build = a => { const c = buildCatalog(a); c.edges = c.edges.slice(0, Math.floor(c.edges.length * keep)); return c; };
+  const { job, tick } = makeJob({ watch, build });
+  await job.run();
+  const v = job.get().version, all = job.get().edges.length;
+  keep = 0.5; tick(1000);
+  await assert.rejects(job.run(), /отклонена защитой/);
+  const h1 = job.watchView().guard.hash;
+  assert.ok(h1, 'у отклонённой сборки есть отпечаток');
+  job.acceptGuard();
+  assert.equal(job.watchView().guard.accepted, true);
+  keep = 0.25; tick(1000);
+  await assert.rejects(job.run(), /отклонена защитой/, 'другая сборка — подтверждение не действует');
+  assert.equal(job.get().version, v, 'сайт на прошлой версии');
+  assert.notEqual(job.watchView().guard.hash, h1);
+  assert.equal(job.watchView().guard.accepted, false, 'нужно новое подтверждение');
+  // подтверждена именно эта сборка — проходит одна, ровно она
+  job.acceptGuard();
+  tick(1000);
+  await job.run();
+  assert.equal(job.get().edges.length, Math.floor(all * 0.25));
+  assert.ok(job.watchView().graph.lost.edges > 0, 'сколько связей пропало — видно на странице');
+  assert.equal(job.watchView().guard, null);
+});
+
 test('слежение: новая версия core — правки кода входят, правки обновившегося источника держатся', async () => {
   const core = await import('@sky-guide/core/catalog/index.js');
   const watch = { watchDiff: core.watchDiff, watchGuard: core.watchGuard, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL };
