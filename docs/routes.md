@@ -68,6 +68,7 @@
 ## /api/admin
 
 - `GET /api/admin/catalog`
+- `GET /api/admin/catalog/review/:key`
 - `GET /api/admin/discord`
 - `GET /api/admin/feedback`
 - `GET /api/admin/feedback/:id/shot`
@@ -85,6 +86,7 @@
 - `GET /api/admin/plan-graph/history`
 - `GET /api/admin/status`
 - `GET /api/admin/surveys`
+- `POST /api/admin/catalog/guard/accept` Параметр `?hash=` — отпечаток увиденной сборки.
 - `POST /api/admin/catalog/rebuild`
 - `POST /api/admin/catalog/review/:key/:act`
 - `POST /api/admin/discord/feature/:id/channel`
