@@ -79,6 +79,7 @@
 - `GET /api/admin/monitor/day/:day`
 - `GET /api/admin/status`
 - `GET /api/admin/surveys`
+- `POST /api/admin/catalog/guard/accept`
 - `POST /api/admin/catalog/rebuild`
 - `POST /api/admin/catalog/review/:key/:act`
 - `POST /api/admin/discord/feature/:id/channel`

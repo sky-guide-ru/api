@@ -9,7 +9,8 @@ import zlib from 'node:zlib';
 const DAY = 24 * 3600_000;
 const ITEM = '*item'; // правка «вещь пропала целиком» (core catalog/watch.js ITEM)
 const HISTORY = 30;
-const LOG = 2000; // история правок, вошедших без проверки (review.json → log)
+const LOG = 5000; // история правок, вошедших без проверки (review.json → log)
+const SHOWN = 500; // сколько вошедших правок каждого вида показывать на странице
 
 /**
  * @param {{
@@ -66,34 +67,44 @@ export function createCatalogJob(o) {
         });
         // версия core, которой собран справочник: после обновления core сборка повторяется сразу, а не через сутки
         if (o.coreVersion) next.core = o.coreVersion;
+        let nextReview = null;
         // защита: источник отдал обрезанные данные (пропали вещи, способы получения, связи графа) — сборку не ставим,
         // сайт остаётся на прошлой; слежение продолжается, следующая попытка — не раньше чем через час
+        // пик за неделю (history): медленная потеря по чуть-чуть за сборку тоже ловится. Владелец может принять одну сборку
+        // кнопкой («Принять сборку»): тогда защита пропускает её, а пропавшие вещи идут в очередь по одной
         if (o.watch?.watchGuard && cat) {
-          const g = o.watch.watchGuard(cat, next);
-          if (g.block) {
+          const week = history.filter(h => clock() - h.at < 7 * DAY);
+          const peak = week.length ? { items: Math.max(...week.map(h => h.items || 0)), sources: Math.max(...week.map(h => h.sources || 0)), edges: Math.max(...week.map(h => h.edges || 0)) } : null;
+          const g = o.watch.watchGuard(cat, next, undefined, peak);
+          if (g.block && review.guardAccept) { review.guardAccepted = { at: clock(), version: next.version, reasons: g.reasons }; review.guardAccept = false; review.guard = null; } else if (g.block) {
             review.guard = { at: clock(), version: next.version, reasons: g.reasons, lost: g.lost };
             saveReview();
             throw Object.assign(new Error(`сборка отклонена защитой: ${g.reasons.join('; ')}`), { guard: true });
           }
-          if (review.guard) { review.guard = null; saveReview(); }
+          else review.guard = null;
         }
         // правки не из Hypixel ждут проверки: до «Принять» в справочнике прошлое значение.
         // Новая версия core: правки из источников, чьи данные не менялись, сделал код core (core watchDiff coreChanged)
         if (o.watch && cat) {
           const coreChanged = !!(o.coreVersion && cat.core !== o.coreVersion);
-          const d = o.watch.watchDiff(cat, next, { decisions: review.decisions, coreChanged });
+          // правки, которые ждут решения с прошлых сборок: их значение придержано, «от кода core» они не считаются
+          const held = new Set((review.watch?.other || []).filter(c => c.status !== 'accepted').flatMap(c => [c.key, c.legacyKey].filter(Boolean)));
+          const d = o.watch.watchDiff(cat, next, { decisions: review.decisions, coreChanged, held });
           const other = o.watch.holdUnreviewed(next, cat, d.other, review.decisions);
-          review.watch = { at: clock(), from: cat.version, coreChanged, hypixel: d.hypixel, other, cosmetic: d.cosmetic || [], code: d.code || [] };
-          // история того, что вошло само (Hypixel, косметика, код core): что было и что стало
+          // на странице — до SHOWN каждого вида; в историю — всё, что вошло само (Hypixel, косметика, код core): что было и что стало
+          const cap = l => (l || []).slice(0, SHOWN);
+          nextReview = { ...review, watch: { at: clock(), from: cat.version, coreChanged, hypixel: cap(d.hypixel), other, cosmetic: cap(d.cosmetic), code: cap(d.code),
+            counts: { hypixel: d.hypixel.length, cosmetic: (d.cosmetic || []).length, code: (d.code || []).length } } };
           const auto = [...d.hypixel.map(c => [c, 'hypixel']), ...(d.cosmetic || []).map(c => [c, 'cosmetic']), ...(d.code || []).map(c => [c, 'code'])];
-          review.log = [...auto.map(([c, why]) => ({ at: clock(), version: next.version, why, key: c.key, id: c.id, field: c.field, from: c.from, category: c.category, summary: c.summary, before: c.before, after: c.after })), ...(review.log || [])].slice(0, LOG);
-          saveReview();
+          nextReview.log = [...auto.map(([c, why]) => ({ at: clock(), version: next.version, why, key: c.key, id: c.id, field: c.field, from: c.from, category: c.category, summary: c.summary, before: c.before, after: c.after })), ...(review.log || [])].slice(0, LOG);
         }
         if (dir) {
           fs.mkdirSync(dir, { recursive: true });
           if (cat) writeAtomic('catalog-prev.json.gz', zlib.gzipSync(JSON.stringify(cat)));
           writeAtomic('catalog.json.gz', zlib.gzipSync(JSON.stringify(next)));
         }
+        // решения и история пишутся только после того, как справочник записан: при сбое записи они не расходятся с сайтом
+        if (nextReview) { review = nextReview; saveReview(); } else if (o.watch?.watchGuard && cat) saveReview();
         cat = next;
         const r = next.report;
         history = [{ version: next.version, at: next.builtAt, ms: clock() - t0, reason, items: r.totals.items, sources: r.totals.sources, nodes: r.totals.nodes, edges: r.totals.edges, noSource: r.noSource.withoutText, unresolved: r.unresolved.count, added: r.diff?.addedCount ?? null }, ...history].slice(0, HISTORY);
@@ -118,8 +129,8 @@ export function createCatalogJob(o) {
   /** Hypixel обновил свои данные (lastUpdated предметов) → пересборка сразу, не дожидаясь суток */
   async function checkHypixel() {
     if (running) return null;
-    // сборку отклонила защита: не пересобирать каждые 15 минут, а не чаще раза в час
-    if (lastError?.guard && clock() - lastError.at < 3600_000) return null;
+    // сборка не удалась (защита, источник не ответил): повтор не чаще раза в час, а не каждые 15 минут
+    if (lastError && clock() - lastError.at < 3600_000) return null;
     const items = await o.fetch.items();
     hyCheckedAt = clock();
     if (items?.lastUpdated && cat && cat.inputs?.hypixel !== items.lastUpdated) return run({ reason: 'обновление Hypixel', items });
@@ -142,6 +153,14 @@ export function createCatalogJob(o) {
     else if (c && act === 'reject' && cosm) put(ch.before, null);
     saveReview();
     return ch;
+  }
+
+  /** «Принять сборку»: следующая сборка пройдёт защиту (Hypixel и правда убрал много вещей); пропавшие вещи пойдут в очередь по одной */
+  function acceptGuard() {
+    if (!review.guard) throw Object.assign(new Error('Защита сейчас ничего не держит'), { status: 409 });
+    review.guardAccept = true;
+    saveReview();
+    return { ok: true };
   }
 
   /** Вердикт Claude по правке (ключ сервера или облачная сессия по расписанию) */
@@ -185,7 +204,8 @@ export function createCatalogJob(o) {
     const other = w.other.map(c => row(c, stateOf(c))).sort(byCat);
     const cosmetic = (w.cosmetic || []).map(c => row(c, c.status === 'rejected' ? 'rejected' : 'applied'));
     return { at: w.at, from: w.from, coreChanged: !!w.coreChanged, hypixel: w.hypixel.map(c => row(c, 'applied')), other, cosmetic, code: (w.code || []).map(c => row(c, 'applied')),
-      pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length, categories: count(other), guard: review.guard || null, logged: (review.log || []).length };
+      pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length, categories: count(other), guard: review.guard ? { ...review.guard, accepted: !!review.guardAccept } : null, logged: (review.log || []).length,
+      counts: w.counts || null };
   }
   /** Одна правка целиком: значения до и после, разбор, карточка вещи сейчас и где смотреть источник */
   function detail(key) {
@@ -202,7 +222,7 @@ export function createCatalogJob(o) {
     .map(c => ({ key: c.key, id: c.id, name: c.name, field: c.field, from: c.from, category: c.category || null, reasons: c.reasons || [], summary: c.summary || null, before: c.before, after: c.after, hypixel: cat?.items?.[c.id]?.from ? Object.fromEntries(Object.entries(cat.items[c.id]).filter(([f]) => cat.items[c.id].from?.[f] === 'hypixel')) : null }));
 
   return {
-    run, due, checkHypixel, decide, verdict, queue, watchView, detail,
+    run, due, checkHypixel, decide, verdict, queue, watchView, detail, acceptGuard,
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
     status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history,
@@ -221,6 +241,10 @@ export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requir
   app.post('/api/admin/catalog/rebuild', need('catalog.rebuild'), (req, res) => {
     job.run({ reason: 'вручную' }).catch(() => null);
     res.status(202).json({ ok: true, running: true });
+  });
+  // Защита отклонила сборку, а потеря настоящая: пропустить одну сборку (то же право, что «Принять» правку)
+  app.post('/api/admin/catalog/guard/accept', need('catalog.review'), (req, res) => {
+    try { const r = job.acceptGuard(); job.run({ reason: 'вручную' }).catch(() => null); res.json(r); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });
   // Одна правка целиком: полные значения «было/стало», карточка вещи, ссылка на источник
   app.get('/api/admin/catalog/review/:key', need('catalog.report'), (req, res) => {

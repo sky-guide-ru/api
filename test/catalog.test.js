@@ -211,13 +211,18 @@ test('слежение: обрезанные данные источника —
   await job.run();
   const v = job.get().version;
   cut = true; tick(1000);
-  await assert.rejects(job.run(), /отклонена защитой: связей графа/);
+  await assert.rejects(job.run(), /отклонена защитой: пропало связей графа/);
   assert.equal(job.get().version, v, 'прошлый справочник остаётся');
   assert.ok(job.status().lastError.guard);
   assert.match(job.watchView()?.guard?.reasons?.[0] || job.status().lastError.message, /связей графа/);
-  cut = false; tick(1000);
+  assert.equal(await job.checkHypixel(), null, 'после отказа — не чаще раза в час');
+  // владелец принял сборку: защита пропускает одну
+  job.acceptGuard();
+  tick(1000);
   await job.run();
-  assert.equal(job.watchView().guard, null, 'нормальная сборка снимает тревогу');
+  assert.notEqual(job.get().version, v);
+  assert.equal(job.watchView().guard, null);
+  assert.throws(() => job.acceptGuard(), /ничего не держит/);
 });
 
 test('слежение: новая версия core — правки кода входят, правки обновившегося источника держатся', async () => {
