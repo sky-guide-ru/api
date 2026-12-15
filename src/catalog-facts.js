@@ -55,7 +55,7 @@ export function createFactsLayer({ file = '', facts, getCatalog, onChange = () =
       const o = clean(e, by, at);
       // отпечаток исходного ребра берём один раз, при первой правке; дальше переносим из сохранённого слоя
       if (o.op !== 'add' && !o.was) {
-        const prev = old.get(`${o.op}|${o.key}`);
+        const prev = old.get(`${o.op}|${o.key}`) || st.ops.find(x => x.key === o.key && x.was);
         if (prev?.was) o.was = prev.was;
         else { const src = c?.edges?.find(x => facts.edgeKey(x) === o.key && !x.edited); if (src) o.was = facts.edgeFingerprint(src); }
       }
