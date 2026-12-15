@@ -587,7 +587,10 @@ app.use('/api', (req, res, next) => {
       const error = new Error('Игрок попросил не показывать его профиль на этом сайте'); error.code = 'HIDDEN'; throw error;
     }
   };
-  req.sbView = async ({ force = false, peek = false } = {}) => {
+  // Чего и сколько запрос ждал (Mojang, Hypixel, разбор, анализ профиля) — для учёта скорости (perf.js WAIT_KINDS)
+  req.sbTiming = {};
+  req.sbView = o => viewOf(o);
+  const viewOf = async ({ force = false, peek = false } = {}) => {
     // Гость без ника не получает «профиль по умолчанию» (это профиль владельца) — сайт просит ввести ник
     if (!want && req.sbGuest) { const e = new Error('Введи ник игрока'); e.code = 'NO_PLAYER'; throw e; }
     if (!want || players.isOwner(want)) {
@@ -599,7 +602,7 @@ app.use('/api', (req, res, next) => {
     }
     // Свой профиль друга обновляется чаще (раз в минуту, пока открыт), чужие — раз в 3 минуты
     const t0 = Date.now();
-    const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force });
+    const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force, timing: req.sbTiming });
     checkPublicPrivacy(v);
     // Кэш профилей: данные собраны до этого запроса — ушли сразу из памяти; собраны сейчас — ждали Hypixel
     if (!peek) perf.profileView(!!v.member && v.updatedAt < t0);
@@ -1442,7 +1445,7 @@ async function main() {
     const pushStatus = () => {
       if (!discordAlerts.statusEnabled) return;
       const a = status.adminStatus(), w = perf.windowStats(), hr = perf.period(1);
-      discordAlerts.updateStatus({ load: a.load, why: a.why, uptimeSec: a.uptimeSec, perHour: hr.requests, p95: w.p95 ?? hr.p95, e5: w.e5,
+      discordAlerts.updateStatus({ load: a.load, why: a.why, uptimeSec: a.uptimeSec, perHour: hr.requests, p95: w.p95 ?? hr.p95, p95Bucket: w.p95 == null && hr.p95 >= 10_000, e5: w.e5,
         hypixel: { used5m: a.hypixel.used5m, limit: a.hypixel.limit5m, paused: !!a.hypixel.paused }, cpu: a.cpu.server, at: Date.now() })
         .catch(e => console.warn('[discord: состояние]', e.message));
     };

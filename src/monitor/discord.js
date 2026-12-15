@@ -28,7 +28,7 @@ export function alertMessage({ title, text, kind = 'alert', url = '' }) {
 }
 
 const LOAD = { low: ['🟢', 'спокойно', 'ok'], medium: ['🟡', 'занят', 'mid'], high: ['🔴', 'перегружен', 'bad'] };
-const fmtSec = ms => (ms == null ? '—' : ms >= 10_000 ? 'дольше 6 с' : ms < 1000 ? `${ms} мс` : `${(ms / 1000).toFixed(1).replace('.', ',')} с`);
+const fmtSec = ms => (ms == null ? '—' : ms < 1000 ? `${Math.round(ms)} мс` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0).replace('.', ',')} с`);
 const ru = n => String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 function dur(sec) {
   const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
@@ -47,7 +47,7 @@ export function statusMessage(s) {
   const lines = [
     `${dot} **Сайт работает**, нагрузка: ${label} (${s.why})`,
     `Без перерыва: ${dur(s.uptimeSec)}`,
-    `Запросов за час: ${ru(s.perHour)} · у 95% ответ до ${fmtSec(s.p95)}${s.e5 ? ` · ошибок: ${s.e5}` : ''}`,
+    `Запросов за час: ${ru(s.perHour)} · ${s.p95Bucket ? 'у 5% ответ дольше 6 с' : `у 95% ответ до ${fmtSec(s.p95)}`}${s.e5 ? ` · ошибок: ${s.e5}` : ''}`,
     `Ключ Hypixel: ${s.hypixel.paused ? 'на паузе, профили обновятся позже' : `${hp}% лимита за 5 минут`}`,
     s.cpu != null ? `Процессор сервера: ${s.cpu}%` : null,
     '',
