@@ -17,7 +17,7 @@ const HISTORY = 30;
  *   loadSkyhanni: () => Promise<{ constants: object, islandGraphs: object }>,
  *   loadWiki?: () => Promise<{ data?: object }>,
  *   build: Function, price?: Function, every?: number, clock?: () => number, log?: Function,
- *   coreVersion?: string|null,
+ *   coreVersion?: string|null, onBuilt?: (catalog: object) => void,
  *   watch?: { watchDiff: Function, holdUnreviewed: Function },
  * }} o
  * watch (core catalog/watch.js): правки из Hypixel входят сразу, из NEU/SkyHanni/вики держатся на прошлом значении до «Принять».
@@ -76,6 +76,7 @@ export function createCatalogJob(o) {
           writeAtomic('catalog.json.gz', zlib.gzipSync(JSON.stringify(next)));
         }
         cat = next;
+        try { o.onBuilt?.(cat); } catch (e) { console.warn('[справочник] onBuilt:', e.message); }
         const r = next.report;
         history = [{ version: next.version, at: next.builtAt, ms: clock() - t0, reason, items: r.totals.items, sources: r.totals.sources, nodes: r.totals.nodes, edges: r.totals.edges, noSource: r.noSource.withoutText, unresolved: r.unresolved.count, added: r.diff?.addedCount ?? null }, ...history].slice(0, HISTORY);
         if (dir) writeAtomic('history.json', JSON.stringify(history));
@@ -171,6 +172,8 @@ export function createCatalogJob(o) {
     run, due, checkHypixel, decide, verdict, queue, watchView,
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
+    /** Подменить справочник в памяти (правка фактов владельца легла сразу, до пересборки); на диск не пишется */
+    live: c => { if (c) cat = c; },
     status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history,
       hypixel: { updatedAt: cat?.inputs?.hypixel || null, checkedAt: hyCheckedAt || null, everyMin: o.watchEveryMin || 15 }, watch: watchView() }),
     report: () => cat?.report || null,
