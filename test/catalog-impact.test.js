@@ -38,7 +38,7 @@ test('обе версии считаются на одних часах, цен�
   assert.ok(calls[1].includes('--report'));
   assert.equal(r.latest().to, 'B');
   assert.equal(r.report('B').total, 2);
-  assert.deepEqual(impactSummary(rep), { total: 2, problems: 1, cycles: 0, sameInputs: true, unexplained: 1, profiles: { mid: { changes: 2, problems: 1 } } });
+  assert.deepEqual(impactSummary(rep), { total: 2, problems: 1, cycles: 0, sameInputs: true, codeChanged: false, unexplained: 1, profiles: { mid: { changes: 2, problems: 1 } } });
 });
 
 test('сбой процесса не роняет сайт: ошибка в статусе', async () => {
@@ -48,4 +48,17 @@ test('сбой процесса не роняет сайт: ошибка в ст
   const rep = await r.run({ prevFile: path.join(dir, 'prev.gz'), nextFile: path.join(dir, 'next.gz'), from: 'A', to: 'B' });
   assert.equal(rep, null);
   assert.match(r.status().error, /кодом 1: boom/);
+});
+
+test('зависший процесс останавливается по времени, очередь не встаёт', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-imp-'));
+  for (const f of ['prev.gz', 'next.gz']) fs.writeFileSync(path.join(dir, f), f);
+  let killed = false;
+  const spawn = () => { const p = new EventEmitter(); p.pid = 0; p.stderr = new EventEmitter(); p.kill = () => { killed = true; setImmediate(() => p.emit('exit', null)); }; return p; };
+  const r = createImpactRunner({ dir, script: 'run.js', neuZip: () => null, prices: () => ({}), spawn, limitMs: 20, log: () => {} });
+  const rep = await r.run({ prevFile: path.join(dir, 'prev.gz'), nextFile: path.join(dir, 'next.gz'), from: 'A', to: 'B' });
+  assert.equal(rep, null);
+  assert.ok(killed);
+  assert.match(r.status().error, /превышено время/);
+  assert.equal(r.status().running, false);
 });

@@ -777,18 +777,20 @@ const impactScript = (() => { try { const f = fileURLToPath(import.meta.resolve(
 const catalogImpact = impactScript ? createImpactRunner({
   dir: path.join(config.dataDir, 'catalog'), script: impactScript, neuZip: () => path.join(config.dataDir, 'neu-repo.zip'),
   // один снимок цен для обеих версий справочника: Bazaar и самый дешёвый BIN
-  prices: () => ({ at: Date.now(), bazaar: [...prices.bazaar], bin: [...prices.bin].map(([id, b]) => [id, { price: b.price, count: b.count }]) }),
+  prices: () => ({ at: Date.now(), bazaar: [...prices.bazaar], bin: [...prices.bin] }),
 }) : null;
 const catalogJob = createCatalogJob({
   dataDir: config.dataDir, impact: catalogImpact, coreVersion: corePkg.version || null, neu: () => neu,
   watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, watchGuard: catalogCore.watchGuard, holdUnreviewed: catalogCore.holdUnreviewed, annotate: catalogCore.annotate, FIELD_LABEL: catalogCore.FIELD_LABEL } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
   disputes: catalogCore.listDisputes ? catalogCore : null, patchesFor: id => patchesOf(id), lastPatchAt: () => lastPatchAt(),
+  searchIds: q => (searchItems(q, { limit: 20 }) || []).map(x => x.id),
   mentions: () => livePosts().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 6).map(p => ({ id: p.id, date: p.date, title: p.srcTitle || p.wikiTitle || '', source: p.source || null, items: (touchedOf(p)?.have || []).slice(0, 40).map(x => ({ id: x.id, name: x.name || x.label || x.id })) })),
 });
 mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need, json: express.json({ limit: '4kb' }) });
 // Споры источников в справочнике: какие посты Hypixel называют вещь и когда вышел последний патч (данные Hypixel старше — спор не решается за Hypixel)
-const PATCH_TITLE = /\b0\.\d+(\.\d+)?\b/; // пост об обновлении с номером версии: «Hypixel SkyBlock 0.28 - …»
+// пост об обновлении: номер версии «0.28», «0.27.4» (не «0.5%») или «Patch Notes» без номера
+const PATCH_TITLE = /\b0\.\d{2}(\.\d+)?\b(?![%\d])|Patch Notes/i;
 const livePosts = () => { try { return (hypixelNewsJob.posts?.() || []).filter(p => p.stage === 'live' && p.skyblock !== false); } catch { return []; } };
 let patchIdx = { key: null, map: new Map() };
 function patchesOf(id) {

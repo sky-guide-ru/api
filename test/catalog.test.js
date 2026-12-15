@@ -319,6 +319,8 @@ test('маршруты споров: решение только с правом
     allow.add('catalog.review');
     const r2 = await fetch(`${base}/api/admin/catalog/disputes/x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"act":"neu"}' });
     assert.equal(r2.status, 404);
+    const r3 = await fetch(`${base}/api/admin/catalog/disputes/x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"act":"own","value":"RARE","reason":"вики"}' });
+    assert.equal(r3.status, 403, 'своё значение — только с правом «Править факты»');
     assert.ok((await (await fetch(`${base}/api/admin/catalog/health`)).json()).metrics);
     assert.deepEqual((await (await fetch(`${base}/api/admin/catalog/find?q=hyp`)).json()).items.map(x => x.id), ['HYPERION']);
   } finally { srv.close(); }

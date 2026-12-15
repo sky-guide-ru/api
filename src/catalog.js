@@ -157,7 +157,7 @@ export function createCatalogJob(o) {
   /** Пересчитать вручную: текущая сборка против прошлой */
   function rerunImpact() {
     if (!o.impact || !dir || !cat) throw Object.assign(new Error('пересчёт профилей не подключён'), { status: 400 });
-    const prev = readGz('catalog-prev.json.gz');
+    const prev = readPrev();
     if (!prev) throw Object.assign(new Error('прошлой сборки нет: сравнивать не с чем'), { status: 400 });
     startImpact(prev.version, cat.version);
     return o.impact.status();
@@ -268,7 +268,21 @@ export function createCatalogJob(o) {
   const need = () => { if (!D) throw Object.assign(new Error('Споры источников недоступны в этой версии core'), { status: 501 }); if (!cat) throw Object.assign(new Error('Справочник ещё не собран'), { status: 409 }); };
   // данные Hypixel старше последнего вышедшего патча: спор не подталкивает к варианту Hypixel
   const hypixelStale = () => { const p = o.lastPatchAt?.(); const h = cat?.inputs?.hypixel; return !!(p && h && h < p); };
-  const disputeRows = () => D.listDisputes(cat, { decisions: review.disputes || {}, hypixelStale: hypixelStale() });
+  // patched — после данных Hypixel вышел пост, где названа эта вещь: её значению Hypixel верить меньше всего
+  const disputeRows = () => {
+    const hy = cat?.inputs?.hypixel || 0;
+    return D.listDisputes(cat, { decisions: review.disputes || {}, hypixelStale: hypixelStale() })
+      .map(d => ({ ...d, patched: !!hy && (o.patchesFor?.(d.id) || []).some(p => Date.parse(p.date) > hy) }));
+  };
+  // прошлая сборка с диска — одна распаковка на файл, а не на каждый запрос
+  let prevCache = { mtime: 0, cat: null };
+  const readPrev = () => {
+    if (!dir) return null;
+    let m = 0;
+    try { m = fs.statSync(file('catalog-prev.json.gz')).mtimeMs; } catch { return null; }
+    if (m !== prevCache.mtime) prevCache = { mtime: m, cat: readGz('catalog-prev.json.gz') };
+    return prevCache.cat;
+  };
   const stateOfDispute = d => (!d.decision ? 'open' : d.decision.act === 'defer' ? 'deferred' : 'decided');
   /** Споры для страницы: открытые первыми, потом отложенные, потом решённые */
   function disputesView() {
@@ -284,7 +298,8 @@ export function createCatalogJob(o) {
     need();
     const d = disputeRows().find(x => x.key === key);
     if (!d) throw Object.assign(new Error('Спор не найден: источники уже согласны или значение сменилось'), { status: 404 });
-    const prev = readGz('catalog-prev.json.gz')?.items?.[d.id] || null;
+    const prevCat = readPrev();
+    const prev = prevCat?.items?.[d.id] || null;
     const pick = c => (c ? (d.field === 'rarity' ? c.rarity ?? null : c.stats?.[d.stat] ?? null) : null);
     const prevAlt = prev?.alt ? (d.field === 'rarity' ? prev.alt.rarity?.neu ?? null : prev.alt.stats?.neu?.[d.stat] ?? null) : null;
     const field = d.field === 'rarity' ? 'rarity' : 'stats';
@@ -292,7 +307,7 @@ export function createCatalogJob(o) {
     return {
       ...d, state: stateOfDispute(d), dates: sourceDates(),
       links: { neu: `https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO/blob/master/items/${encodeURIComponent(d.id)}.json`, wiki: d.wiki, site: `/wiki/${encodeURIComponent(d.id)}` },
-      prev: prev ? { version: readGz('catalog-prev.json.gz')?.version || null, value: pick(prev), neu: prevAlt } : null,
+      prev: prev ? { version: prevCat?.version || null, value: pick(prev), neu: prevAlt } : null,
       patches: (o.patchesFor?.(d.id) || []).slice(0, 8), history,
     };
   }
@@ -301,20 +316,26 @@ export function createCatalogJob(o) {
     need();
     const d = disputeRows().find(x => x.key === key);
     if (!d) throw Object.assign(new Error('Спор не найден'), { status: 404 });
-    const dec = { act: body.act, ...(body.act === 'own' ? { value: d.field === 'rarity' ? String(body.value).trim() : Number(body.value), reason: String(body.reason || '').trim().slice(0, 400), source: String(body.source || '').trim().slice(0, 300) || null } : {}), ...(body.act === 'defer' && body.reason ? { reason: String(body.reason).trim().slice(0, 400) } : {}) };
+    const dec = { act: body.act, ...(body.act === 'own' ? { value: String(body.value ?? '').trim(), reason: String(body.reason || '').trim().slice(0, 400), source: String(body.source || '').trim().slice(0, 300) || null } : {}), ...(body.act === 'defer' && body.reason ? { reason: String(body.reason).trim().slice(0, 400) } : {}) };
     const err = D.validateDecision(d, dec);
     if (err) throw Object.assign(new Error(err), { status: 400 });
     review.disputes = { ...review.disputes, [key]: { ...dec, by: String(by).slice(0, 40), at: clock() } };
     D.applyDisputeDecisions(cat, review.disputes);
+    healthCache = null;
     saveCat(); saveReview();
     return disputeDetail(key);
   }
   /** Показатели достоверности и счётчики споров — для плиток страницы */
+  // показатели считаются проходом по всему справочнику: держим до новой сборки или решения по спору
+  let healthCache = null;
   function health() {
     if (!D || !cat) return null;
+    if (healthCache?.version === cat.version) return { ...healthCache.value, stale: hypixelStale(), dates: sourceDates() };
     const h = D.healthReport(cat);
     const rows = disputeRows();
-    return { ...h, disputes: { open: rows.filter(r => !r.decision).length, all: rows.length }, stale: hypixelStale(), dates: sourceDates() };
+    const value = { ...h, disputes: { open: rows.filter(r => !r.decision).length, all: rows.length } };
+    healthCache = { version: cat.version, value };
+    return { ...value, stale: hypixelStale(), dates: sourceDates() };
   }
   /** Вещи одного показателя (переход с плитки) */
   function healthList(key) {
@@ -324,7 +345,8 @@ export function createCatalogJob(o) {
     return r;
   }
   /** Поиск вещи по id и названию */
-  const find = q => { need(); return D.findItems(cat, q); };
+  // по-русски и транслитом ищет items-ru (o.searchIds), по id и английскому названию — сам справочник
+  const find = q => { need(); let extraIds = []; try { extraIds = o.searchIds?.(q) || []; } catch { extraIds = []; } return D.findItems(cat, q, { extraIds }); };
   const safeHealth = () => { try { return health(); } catch (e) { console.warn('[справочник] показатели:', e.message); return null; } };
 
   return {
@@ -360,7 +382,9 @@ export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requir
   // Споры Hypixel и NEU: список, один спор целиком, решение (оставить Hypixel, взять NEU, своё значение с обоснованием, отложить)
   app.get('/api/admin/catalog/disputes', need('catalog.report'), wrap(() => job.disputesView()));
   app.get('/api/admin/catalog/disputes/:key', need('catalog.report'), wrap(req => job.disputeDetail(req.params.key)));
-  app.post('/api/admin/catalog/disputes/:key', need('catalog.review'), json, wrap(req => job.decideDispute(req.params.key, req.body || {}, req.user?.name || req.user?.id || 'owner')));
+  // своё значение — правка факта: нужно ещё право catalog.facts («Править факты»), не только проверка правок
+  const ownNeedsFacts = (req, res, next) => (req.body?.act === 'own' ? need('catalog.facts')(req, res, next) : next());
+  app.post('/api/admin/catalog/disputes/:key', need('catalog.review'), json, ownNeedsFacts, wrap(req => job.decideDispute(req.params.key, req.body || {}, req.user?.name || req.user?.id || 'owner')));
   // Показатели достоверности и вещи каждого показателя; поиск вещи по id и названию
   app.get('/api/admin/catalog/impact', need('catalog.report'), wrap(req => job.impactView(req.query.version ? String(req.query.version) : null)));
   app.post('/api/admin/catalog/impact/run', need('catalog.rebuild'), wrap(() => job.rerunImpact()));

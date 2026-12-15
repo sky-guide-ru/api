@@ -21,9 +21,11 @@ export function createImpactRunner(o) {
     const p = spawn(process.execPath, ['--max-old-space-size=1536', o.script, ...args], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env } });
     try { os.setPriority(p.pid, 15); } catch { /* нет прав — пусть идёт как есть */ }
     let err = '';
+    // зависший процесс не держит очередь: через limitMs (по умолчанию 5 мин) останавливаем его
+    const timer = setTimeout(() => { err += '\nпревышено время'; try { p.kill('SIGKILL'); } catch { /* уже вышел */ } }, o.limitMs || 5 * 60_000);
     p.stderr?.on('data', d => { err = (err + d).slice(-2000); });
-    p.on('error', reject);
-    p.on('exit', code => (code === 0 ? resolve() : reject(new Error(`пересчёт профилей завершился с кодом ${code}: ${err.trim().split('\n').pop() || ''}`))));
+    p.on('error', e => { clearTimeout(timer); reject(e); });
+    p.on('exit', code => { clearTimeout(timer); return code === 0 ? resolve() : reject(new Error(`пересчёт профилей завершился с кодом ${code}: ${err.trim().split('\n').pop() || ''}`)); });
   });
   const copy = (from, to) => { fs.rmSync(to, { force: true }); try { fs.linkSync(from, to); } catch { fs.copyFileSync(from, to); } };
 
@@ -65,7 +67,7 @@ export function createImpactRunner(o) {
 
 /** Короткая строка для истории сборок */
 export const impactSummary = rep => (rep ? {
-  total: rep.total, problems: rep.problems, cycles: rep.cycles, sameInputs: rep.sameInputs,
+  total: rep.total, problems: rep.problems, cycles: rep.cycles, sameInputs: rep.sameInputs, codeChanged: !!rep.codeChanged,
   unexplained: rep.profiles.reduce((n, p) => n + p.unexplained, 0),
   profiles: Object.fromEntries(rep.profiles.map(p => [p.id, { changes: p.changes.length, problems: p.problems.length }])),
 } : null);
