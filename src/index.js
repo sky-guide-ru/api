@@ -295,8 +295,8 @@ async function miningEventsNow() {
   // Mining Fiesta: идёт ли сейчас и шансы Cole на выборах — из данных календаря, без трекера
   return { ...(miningEvents.get() || { at: null, islands: [] }), fiesta: fiestaOutlook() };
 }
-const museumDeps = () => ({ constants: neu.constants, items: neu.items, price: priceOf, name: id => itemName(id) });
-const stash = createStash(() => ({ pricesKey: () => `${prices.bazaarAt}:${prices.binAt}`, constants: neu.constants, price: priceOf, buy: buyPriceOf, name: id => itemName(id), bazaar: id => prices.bazaar.get(id) || null, npc: id => npcPrices.get(id) || 0, owned: collectOwned, items: neu.items, whereToGet: id => getItemRu(id)?.whereToGet || [],
+const museumDeps = () => ({ constants: neu.constants, catalog: guideDeps.catalog, items: neu.items, price: priceOf, name: id => itemName(id) });
+const stash = createStash(() => ({ pricesKey: () => `${prices.bazaarAt}:${prices.binAt}`, constants: neu.constants, catalog: guideDeps.catalog, price: priceOf, buy: buyPriceOf, name: id => itemName(id), bazaar: id => prices.bazaar.get(id) || null, npc: id => npcPrices.get(id) || 0, owned: collectOwned, items: neu.items, whereToGet: id => getItemRu(id)?.whereToGet || [],
   bin: id => prices.bin.get(id) || null, sold: id => soldStats(prices.sold, id), props: id => itemProps(id, { bazaar: prices.bazaar.has(id) }),
   quote: quoteOf, value: itemValue, textRefs: textRefsOf }));
 const collectionDeps = () => ({ items: neu.items });
