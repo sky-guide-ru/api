@@ -153,6 +153,8 @@ export function createHypixelNewsJob(o) {
 
   return {
     check, draft, edit, setStatus, queue, submit, setAi, ai: () => st.ai,
+    // посты как есть (только чтение): справочнику — какие патчи называют вещь и когда вышел последний
+    posts: () => st.posts,
     tick: () => (clock() - (st.checkedAt || 0) >= every ? check().catch(() => null) : null),
     published: lang => publicPosts(st.posts, lang),
     status: async () => ({ checkedAt: st.checkedAt || null, running: !!running, error: lastError, ai: !!(await o.client().catch(() => null)), aiMode: st.ai, autoPublish,

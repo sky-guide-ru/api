@@ -333,3 +333,79 @@ test('слежение: пропавшая вещь остаётся до «Пр
   job.decide(r.id, 'accept');
   assert.equal(job.item('HYPERION'), null);
 });
+
+test('споры Hypixel и NEU: список, раскрытие, решения (NEU, своё значение, отложить), показатели и поиск', async () => {
+  const hy = { lastUpdated: 5, items: [{ id: 'CLOAK_X', name: 'Cloak X', tier: 'RARE', category: 'CLOAK', stats: { STRENGTH: 10 } }] };
+  const nx = { items: new Map([['CLOAK_X', { id: 'CLOAK_X', name: 'Cloak X', rarity: 'EPIC', lore: ['§7Strength: §c+20', '', '§5§lEPIC CLOAK'], recipes: [] }]]), constants: {}, fetchedAt: 7 };
+  const { buildCatalog: build, ...core } = await import('@sky-guide/core/catalog/index.js');
+  let patchAt = null;
+  const { job } = makeJob({ fetch: { ...fetchOk, items: async () => hy }, neu: () => nx, build, disputes: core, lastPatchAt: () => patchAt,
+    patchesFor: id => (id === 'CLOAK_X' ? [{ id: 'p1', date: '2026-12-08', title: 'Hypixel SkyBlock 0.28', patch: true }] : []) });
+  await job.run();
+  const v = job.disputesView();
+  assert.deepEqual(v.rows.map(r => `${r.field}${r.stat ? '.' + r.stat : ''}:${r.hypixel}/${r.neu}:${r.state}`), ['rarity:RARE/EPIC:open', 'stats.strength:10/20:open']);
+  assert.equal(v.dates.neu, 7); assert.equal(v.stale, false);
+  patchAt = 6; assert.equal(job.disputesView().stale, true, 'патч новее данных Hypixel');
+  const [r, s] = v.rows;
+  const d = job.disputeDetail(r.key);
+  assert.equal(d.patches[0].title, 'Hypixel SkyBlock 0.28');
+  assert.match(d.links.neu, /CLOAK_X\.json$/);
+  assert.throws(() => job.decideDispute(r.key, { act: 'own', value: 'EPIC' }), /обоснован/);
+  job.decideDispute(r.key, { act: 'neu' });
+  job.decideDispute(s.key, { act: 'own', value: 15, reason: 'вики, ревизия 42' });
+  assert.equal(job.item('CLOAK_X').rarity, 'EPIC');
+  assert.equal(job.item('CLOAK_X').stats.strength, 15);
+  await job.run(); // решения держатся в следующей сборке
+  assert.equal(job.item('CLOAK_X').rarity, 'EPIC');
+  assert.equal(job.item('CLOAK_X').stats.strength, 15);
+  assert.deepEqual(job.disputesView().counts, { open: 0, deferred: 0, decided: 2 });
+  job.decideDispute(r.key, { act: 'defer', reason: 'проверить в игре' });
+  assert.equal(job.item('CLOAK_X').rarity, 'RARE', 'отложенный спор — пока значение Hypixel');
+  assert.equal(job.disputesView().rows[0].state, 'deferred');
+  assert.throws(() => job.decideDispute('нет', { act: 'neu' }), /не найден/);
+  const h = job.health();
+  assert.equal(h.disputes.all, 2);
+  assert.ok(h.metrics.some(m => m.key === 'holes'));
+  assert.equal(job.healthList('disputes').items[0].id, 'CLOAK_X');
+  assert.throws(() => job.healthList('нет'), /показател/);
+  assert.equal(job.find('cloak')[0].id, 'CLOAK_X');
+  assert.ok(job.status().health.metrics.length > 5);
+});
+
+test('маршруты споров: решение только с правом catalog.review', async () => {
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const { job } = makeJob({ disputes: core });
+  await job.run();
+  const app = express();
+  const allow = new Set(['catalog.report']);
+  mountCatalogRoutes(app, { job, requireAdmin: (q, s, n) => n(), need: p => (q, s, n) => (allow.has(p) ? n() : s.status(403).json({ error: 'нет права' })), json: express.json() });
+  const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const list = await (await fetch(`${base}/api/admin/catalog/disputes`)).json();
+    assert.ok(Array.isArray(list.rows));
+    const r = await fetch(`${base}/api/admin/catalog/disputes/x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"act":"neu"}' });
+    assert.equal(r.status, 403);
+    allow.add('catalog.review');
+    const r2 = await fetch(`${base}/api/admin/catalog/disputes/x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"act":"neu"}' });
+    assert.equal(r2.status, 404);
+    const r3 = await fetch(`${base}/api/admin/catalog/disputes/x`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"act":"own","value":"RARE","reason":"вики"}' });
+    assert.equal(r3.status, 403, 'своё значение — только с правом «Править факты»');
+    assert.ok((await (await fetch(`${base}/api/admin/catalog/health`)).json()).metrics);
+    assert.deepEqual((await (await fetch(`${base}/api/admin/catalog/find?q=hyp`)).json()).items.map(x => x.id), ['HYPERION']);
+  } finally { srv.close(); }
+});
+
+test('после второй сборки пересчёт профилей идёт в фоне, итог — в строку истории', async () => {
+  let job;
+  const impact = { runs: [], run(j) { this.runs.push(j); setImmediate(() => j.done({ total: 3, problems: 0, cycles: 0, sameInputs: true, profiles: [] })); return Promise.resolve(); }, status: () => ({ running: false }), latest: () => ({ total: 3 }), report: () => null };
+  ({ job } = makeJob({ impact }));
+  await job.run();
+  assert.equal(impact.runs.length, 0, 'первой сборке сравнивать не с чем');
+  await job.run({ reason: 'вручную' });
+  assert.equal(impact.runs.length, 1);
+  await new Promise(r => setImmediate(r));
+  assert.equal(job.status().history[0].impact.total, 3);
+  assert.equal(job.impactView().report.total, 3);
+  job.rerunImpact();
+  assert.equal(impact.runs.length, 2);
+});
