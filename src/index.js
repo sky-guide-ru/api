@@ -582,7 +582,12 @@ app.use('/api', (req, res, next) => {
       const error = new Error('Игрок попросил не показывать его профиль на этом сайте'); error.code = 'HIDDEN'; throw error;
     }
   };
-  req.sbView = async ({ force = false, peek = false } = {}) => {
+  // Сколько запрос ждал профиль (Hypixel, Mojang, первый разбор) — для учёта скорости: ожидание отдельно от работы сервера
+  req.sbView = async (o = {}) => {
+    const t = performance.now();
+    try { return await viewOf(o); } finally { req.sbWaitMs = (req.sbWaitMs || 0) + (performance.now() - t); }
+  };
+  const viewOf = async ({ force = false, peek = false } = {}) => {
     // Гость без ника не получает «профиль по умолчанию» (это профиль владельца) — сайт просит ввести ник
     if (!want && req.sbGuest) { const e = new Error('Введи ник игрока'); e.code = 'NO_PLAYER'; throw e; }
     if (!want || players.isOwner(want)) {

@@ -248,3 +248,26 @@ test('monitor: тревога уходит и на почту, и в Discord; с
   assert.equal(discord.length, 1, 'сводка в Discord не идёт');
   assert.equal(m.summary().discord.configured, true);
 });
+
+test('всплеск 15.12: точные p95/p99/максимум, счётчики 1/3/6/10/30 с и ожидание профиля в тревоге, без «дольше дольше»', async () => {
+  const t = make();
+  for (let i = 0; i < 416; i++) t.p.record('/api/guides', 120, 200);
+  for (let i = 0; i < 250; i++) t.p.record('/api/state', 33_300, 200, 33_200);
+  for (let i = 0; i < 35; i++) t.p.record('/api/state', 90, 200);
+  await t.p.tick();
+  const a = t.alerts.find(x => x.key === 'perf-slow');
+  assert.ok(a, 'нет тревоги');
+  assert.doesNotMatch(a.title + a.text, /дольше дольше|до дольше|быстрее дольше/);
+  assert.match(a.title, /35,7% запросов дольше 3 с/);
+  assert.match(a.text, /самый долгий 33 с/);
+  assert.match(a.text, /30 с — 250/);
+  assert.match(a.text, /Ожидание загрузки профиля .* 9\d%/);
+  assert.match(a.text, /\/api\/state — 250 из 285 дольше 3 с/);
+  const w = t.p.summary().window;
+  assert.equal(w.max, 33_300);
+  assert.deepEqual(w.over, [250, 250, 250, 250, 250]);
+  assert.equal(w.routes[0].route, '/api/state');
+  const st = t.p.period(24).routes.find(r => r.route === '/api/state');
+  assert.equal(st.max, 33_300);
+  assert.deepEqual(st.over, [250, 250, 250, 250, 250]);
+});
