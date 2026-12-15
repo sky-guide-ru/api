@@ -7,14 +7,17 @@ import { PARTS, statePart, partVersions, lightAnalysis, lightMember } from '@sky
 import { createStatus, HYPIXEL_LIMIT } from './status.js';
 import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, resolveName, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
 import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
+import { createPlanGraph, mountPlanGraph } from './plan-graph.js';
+import { createFactsLayer, mountFactsRoutes } from './catalog-facts.js';
+import * as corePlan from '@sky-guide/core/plan/index.js';
+import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import { rankFor } from '@sky-guide/core/rank.js';
 import { bingoRawFor, statusFor, knownStatus, skyblockNews } from '@sky-guide/core/live.js';
 import { guildFor } from '@sky-guide/core/guild.js';
-import * as corePlan from '@sky-guide/core/plan/index.js';
-import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { config } from '@sky-guide/core/config.js';
 import { neu, loadNeu, getItem, itemName } from '@sky-guide/core/neu.js';
 import { auctionCacheSize } from '@sky-guide/core/prices.js';
@@ -37,7 +40,7 @@ import * as moneyMod from '@sky-guide/core/analysis/money.js';
 import { getItemsResource, getCollectionsResource, getSkillsResource, getElection, getBingoResource } from '@sky-guide/core/hypixel.js';
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
-import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
+import { buildCatalog, priceCard, validateFacts, applyFacts, edgeKey, edgeFingerprint } from '@sky-guide/core/catalog/index.js';
 // слежение за Hypixel (core ≥ 0.5.57): namespace-импорт, чтобы старый core не ломал запуск
 import * as catalogCore from '@sky-guide/core/catalog/index.js';
 import * as hnewsCore from '@sky-guide/core/hypixel-news/index.js';
@@ -79,6 +82,7 @@ import { mountCollectRoutes } from './mount/collectibles-marks.js';
 import { mountGreenhouseRoutes, greenhousePublic } from './mount/greenhouse.js';
 import { mountAccessoryRoutes, accMechanics } from './mount/accessories.js';
 import { mountHiddenRoutes } from './mount/roadmap-hidden.js';
+import { mountPlanView } from './mount/plan-view.js';
 import { mountHeroBgRoutes } from './mount/hero-bg.js';
 import { mountCartRoutes } from './mount/roadmap-cart.js';
 import { summarizeForCompare } from '@sky-guide/core/compare.js';
@@ -122,6 +126,7 @@ import { tx } from '@sky-guide/core/i18n/msg.js';
 import { createV1 } from './v1/index.js';
 import { createMcp, internalSecret } from './mcp/index.js';
 import { createCatalogJob, mountCatalogRoutes } from './catalog.js';
+import { createImpactRunner } from './catalog-impact.js';
 import { createHypixelNewsJob, mountHypixelNewsRoutes } from './hypixel-news.js';
 import { getJson } from '@sky-guide/core/http.js';
 import { GUIDES as GUIDE_LIST } from '@sky-guide/core/guides/index.js';
@@ -295,8 +300,8 @@ async function miningEventsNow() {
   // Mining Fiesta: идёт ли сейчас и шансы Cole на выборах — из данных календаря, без трекера
   return { ...(miningEvents.get() || { at: null, islands: [] }), fiesta: fiestaOutlook() };
 }
-const museumDeps = () => ({ constants: neu.constants, items: neu.items, price: priceOf, name: id => itemName(id) });
-const stash = createStash(() => ({ pricesKey: () => `${prices.bazaarAt}:${prices.binAt}`, constants: neu.constants, price: priceOf, buy: buyPriceOf, name: id => itemName(id), bazaar: id => prices.bazaar.get(id) || null, npc: id => npcPrices.get(id) || 0, owned: collectOwned, items: neu.items, whereToGet: id => getItemRu(id)?.whereToGet || [],
+const museumDeps = () => ({ constants: neu.constants, catalog: guideDeps.catalog, items: neu.items, price: priceOf, name: id => itemName(id) });
+const stash = createStash(() => ({ pricesKey: () => `${prices.bazaarAt}:${prices.binAt}`, constants: neu.constants, catalog: guideDeps.catalog, price: priceOf, buy: buyPriceOf, name: id => itemName(id), bazaar: id => prices.bazaar.get(id) || null, npc: id => npcPrices.get(id) || 0, owned: collectOwned, items: neu.items, whereToGet: id => getItemRu(id)?.whereToGet || [],
   bin: id => prices.bin.get(id) || null, sold: id => soldStats(prices.sold, id), props: id => itemProps(id, { bazaar: prices.bazaar.has(id) }),
   quote: quoteOf, value: itemValue, textRefs: textRefsOf }));
 const collectionDeps = () => ({ items: neu.items });
@@ -773,12 +778,45 @@ mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAd
 // граф плана берёт источники вещей и узлы из справочника: подхватываем каждую новую сборку
 let planCat = null;
 function planCatalog() { let c = null; try { c = catalogJob.get(); } catch { c = null; } if (c && c !== planCat) { corePlan.setCatalog(c); planCat = c; } }
-const catalogJob = createCatalogJob({
-  dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu,
-  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, holdUnreviewed: catalogCore.holdUnreviewed } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
-  fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
+// Правки фактов справочника владельцем (data/facts-overlay.json): сборщик применяет слой сам, после сохранения он ложится на справочник сразу
+const factsLayer = createFactsLayer({
+  file: path.join(config.dataDir, 'facts-overlay.json'), facts: { validateFacts, applyFacts, edgeKey, edgeFingerprint }, getCatalog: () => catalogJob.get(),
+  onChange: e => { catalogJob.live(e); corePlan.setCatalog(e); planCat = e; }, rebuild: () => { catalogJob.run({ reason: 'правка фактов' }).catch(() => null); },
 });
-mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need });
+// пересчёт контрольных профилей после сборки (core catalog/impact-run.js): в отдельном процессе, сайт не ждёт; старый core без него — выключен
+const impactScript = (() => { try { const f = fileURLToPath(import.meta.resolve('@sky-guide/core/catalog/impact-run.js')); return fs.existsSync(f) ? f : null; } catch { return null; } })();
+const catalogImpact = impactScript ? createImpactRunner({
+  dir: path.join(config.dataDir, 'catalog'), script: impactScript, neuZip: () => path.join(config.dataDir, 'neu-repo.zip'),
+  // один снимок цен для обеих версий справочника: Bazaar и самый дешёвый BIN
+  prices: () => ({ at: Date.now(), bazaar: [...prices.bazaar], bin: [...prices.bin] }),
+}) : null;
+const catalogJob = createCatalogJob({
+  dataDir: config.dataDir, impact: catalogImpact, coreVersion: corePkg.version || null, neu: () => neu,
+  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, watchGuard: catalogCore.watchGuard, holdUnreviewed: catalogCore.holdUnreviewed, annotate: catalogCore.annotate, FIELD_LABEL: catalogCore.FIELD_LABEL } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: input => buildCatalog({ ...input, facts: factsLayer.ops() }), onBuilt: c => { corePlan.setCatalog(c); planCat = c; },
+  fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
+  disputes: catalogCore.listDisputes ? catalogCore : null, patchesFor: id => patchesOf(id), lastPatchAt: () => lastPatchAt(),
+  searchIds: q => (searchItems(q, { limit: 20 }) || []).map(x => x.id),
+  mentions: () => livePosts().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 6).map(p => ({ id: p.id, date: p.date, title: p.srcTitle || p.wikiTitle || '', source: p.source || null, items: (touchedOf(p)?.have || []).slice(0, 40).map(x => ({ id: x.id, name: x.name || x.label || x.id })) })),
+});
+mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need, json: express.json({ limit: '4kb' }) });
+// Споры источников в справочнике: какие посты Hypixel называют вещь и когда вышел последний патч (данные Hypixel старше — спор не решается за Hypixel)
+// пост об обновлении: номер версии «0.28», «0.27.4» (не «0.5%») или «Patch Notes» без номера
+const PATCH_TITLE = /\b0\.\d{2}(\.\d+)?\b(?![%\d])|Patch Notes/i;
+const livePosts = () => { try { return (hypixelNewsJob.posts?.() || []).filter(p => p.stage === 'live' && p.skyblock !== false); } catch { return []; } };
+let patchIdx = { key: null, map: new Map() };
+function patchesOf(id) {
+  const posts = livePosts(), key = `${catalogJob.get()?.version}|${posts.length}`;
+  if (patchIdx.key !== key) {
+    const map = new Map();
+    for (const p of posts) for (const x of touchedOf(p)?.have || []) { if (!map.has(x.id)) map.set(x.id, []); map.get(x.id).push({ id: p.id, date: p.date, title: p.srcTitle || p.wikiTitle || '', patch: PATCH_TITLE.test(p.srcTitle || ''), source: p.source || null }); }
+    patchIdx = { key, map };
+  }
+  return patchIdx.map.get(id) || [];
+}
+function lastPatchAt() {
+  const t = livePosts().filter(p => PATCH_TITLE.test(p.srcTitle || '')).map(p => Date.parse(p.date)).filter(Number.isFinite);
+  return t.length ? Math.max(...t) : null;
+}
 // «Что затронуто» постом: словарь имён справочника строится один раз на версию справочника
 let touchIdx = { v: null, idx: null };
 const touchedOf = post => {
@@ -919,6 +957,13 @@ async function testDiscordAlert() {
 mountHypixelKey(app, {
   express, requireAdmin: auth.requireAdmin, key: hypixelKey,
   health: () => { const h = apiStats.snapshot().hypixel; return h.keyErrorAt > (h.keyOkAt || 0) ? { state: 'invalid', error: h.keyError } : { state: h.keyOkAt ? 'ok' : 'unknown' }; },
+});
+// Редактор нод «Что делать» (только владельцу): слой правок data/plan-overlay.json поверх графа core
+{ const c0 = factsLayer.effective(); if (c0) { catalogJob.live(c0); corePlan.setCatalog(c0); } }
+const planGraph = createPlanGraph({ file: path.join(config.dataDir, 'plan-overlay.json'), core: corePlan, makeCtx: advisorCtx });
+mountFactsRoutes(app, { express, requireAdmin: auth.requireAdmin, layer: factsLayer, whoami: req => req.sbUser?.name || 'владелец' });
+mountPlanGraph(app, {
+  express, requireAdmin: auth.requireAdmin, requireEditor: need('plan.edit'), requireViewer: need('plan.view'), graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
 });
 mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, need, isOwner: isOwnerReq, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
@@ -1064,6 +1109,7 @@ mountCollectRoutes(app, { getUuid: async req => (await req.sbView()).member?.uui
 mountGreenhouseRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest && !req.sbWant, clientIp: req => auth.clientIp(req), ...greenhouseDeps });
 // Скрытые шаги плана: у вошедшего владельца профиля хранятся на сервере (видны на всех его устройствах)
 mountHiddenRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
+mountPlanView(app, { getView: req => req.sbView(), price: id => buyPriceOf(id) || priceOf(id) || 0 });
 mountHeroBgRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
 // План покупок с правками игрока: убрать шаг, добавить свою вещь (у гостя список в браузере, сервер только считает)
 mountCartRoutes(app, { getView: (req, o) => req.sbView(o), isGuest: req => !!req.sbGuest, price: buyPriceOf, name: id => itemName(id)?.replace(/§./g, '') || id,
