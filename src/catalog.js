@@ -22,7 +22,11 @@ const SHOWN = 500; // сколько вошедших правок каждог�
  *   build: Function, price?: Function, every?: number, clock?: () => number, log?: Function,
  *   coreVersion?: string|null,
  *   watch?: { watchDiff: Function, holdUnreviewed: Function, annotate?: Function, FIELD_LABEL?: object },
+ *   disputes?: { listDisputes, applyDisputeDecisions, validateDecision, healthReport, healthItems, findItems } (core catalog/disputes.js),
+ *   patchesFor?: (id: string) => object[], lastPatchAt?: () => number|null,
  * }} o
+ * disputes: споры Hypixel и NEU (редкость, статы) и решения владельца по ним — review.disputes; применяются к каждой сборке.
+ * patchesFor — посты Hypixel, которые называют вещь; lastPatchAt — время последнего вышедшего патча: если данные Hypixel старше, спор не решается в его пользу.
  * watch (core catalog/watch.js, watch-diff.js): правки из Hypixel входят сразу, из NEU/SkyHanni/вики держатся на прошлом значении до «Принять».
  * Подозрительные (обрезанный, битый текст, массовое исчезновение) ждут проверки из любого источника; косметические входят сразу отдельным списком.
  * Решения и вердикты Claude — data/catalog/review.json.
@@ -35,14 +39,15 @@ export function createCatalogJob(o) {
   const file = n => path.join(dir, n);
   let cat = null, history = [], running = null, lastError = null, lastTry = 0, hyCheckedAt = 0;
   // review: { decisions: {key: 'accepted'|'rejected'}, verdicts: {key: {verdict:'ok'|'conflict', why, by, at}}, watch: {at, hypixel, other} }
-  let review = { decisions: {}, verdicts: {}, watch: null };
+  // disputes: { [ключ спора]: { act: 'hypixel'|'neu'|'own'|'defer', value?, reason?, source?, by?, at } }
+  let review = { decisions: {}, verdicts: {}, watch: null, disputes: {} };
 
   const readGz = n => { try { return JSON.parse(zlib.gunzipSync(fs.readFileSync(file(n))).toString('utf8')); } catch { return null; } };
   const writeAtomic = (n, buf) => { fs.writeFileSync(file(n) + '.tmp', buf); fs.renameSync(file(n) + '.tmp', file(n)); };
   if (dir) {
     cat = readGz('catalog.json.gz');
     try { history = JSON.parse(fs.readFileSync(file('history.json'), 'utf8')); } catch { history = []; }
-    try { review = { decisions: {}, verdicts: {}, watch: null, ...JSON.parse(fs.readFileSync(file('review.json'), 'utf8')) }; } catch { /* нет файла */ }
+    try { review = { decisions: {}, verdicts: {}, watch: null, disputes: {}, ...JSON.parse(fs.readFileSync(file('review.json'), 'utf8')) }; } catch { /* нет файла */ }
   }
   const saveReview = () => { if (dir) { fs.mkdirSync(dir, { recursive: true }); writeAtomic('review.json', JSON.stringify(review)); } };
   const saveCat = () => { if (dir && cat) writeAtomic('catalog.json.gz', zlib.gzipSync(JSON.stringify(cat))); };
@@ -67,6 +72,10 @@ export function createCatalogJob(o) {
         });
         // версия core, которой собран справочник: после обновления core сборка повторяется сразу, а не через сутки
         if (o.coreVersion) next.core = o.coreVersion;
+        // когда скачан NEU-REPO: в споре источников видно, чьи данные свежее
+        if (next.inputs) next.inputs.neuAt = neu.fetchedAt || neu.loadedAt || null;
+        // решения владельца по спорам Hypixel и NEU — до сравнения с прошлой сборкой: в прошлой они уже применены
+        if (o.disputes) o.disputes.applyDisputeDecisions(next, review.disputes || {});
         let nextReview = null;
         // защита: источник отдал обрезанные данные (пропали вещи, способы получения, связи графа) — сборку не ставим,
         // сайт остаётся на прошлой; слежение продолжается, следующая попытка — не раньше чем через час
@@ -221,12 +230,76 @@ export function createCatalogJob(o) {
   const queue = () => (ensure(review.watch)?.other || []).filter(c => !c.status || c.status === 'wait').filter(c => !verdictOf(c)).filter(c => c.category !== 'cosmetic').sort(byCat)
     .map(c => ({ key: c.key, id: c.id, name: c.name, field: c.field, from: c.from, category: c.category || null, reasons: c.reasons || [], summary: c.summary || null, before: c.before, after: c.after, hypixel: cat?.items?.[c.id]?.from ? Object.fromEntries(Object.entries(cat.items[c.id]).filter(([f]) => cat.items[c.id].from?.[f] === 'hypixel')) : null }));
 
+  // ---- Споры источников (Hypixel ↔ NEU) и показатели достоверности ----
+  const D = o.disputes;
+  const need = () => { if (!D) throw Object.assign(new Error('Споры источников недоступны в этой версии core'), { status: 501 }); if (!cat) throw Object.assign(new Error('Справочник ещё не собран'), { status: 409 }); };
+  // данные Hypixel старше последнего вышедшего патча: спор не подталкивает к варианту Hypixel
+  const hypixelStale = () => { const p = o.lastPatchAt?.(); const h = cat?.inputs?.hypixel; return !!(p && h && h < p); };
+  const disputeRows = () => D.listDisputes(cat, { decisions: review.disputes || {}, hypixelStale: hypixelStale() });
+  const stateOfDispute = d => (!d.decision ? 'open' : d.decision.act === 'defer' ? 'deferred' : 'decided');
+  /** Споры для страницы: открытые первыми, потом отложенные, потом решённые */
+  function disputesView() {
+    need();
+    const ORD = { open: 0, deferred: 1, decided: 2 };
+    const rows = disputeRows().map(d => ({ ...d, state: stateOfDispute(d) })).sort((a, b) => ORD[a.state] - ORD[b.state]);
+    const counts = rows.reduce((m, r) => { m[r.state] = (m[r.state] || 0) + 1; return m; }, { open: 0, deferred: 0, decided: 0 });
+    return { stale: hypixelStale(), dates: sourceDates(), counts, rows };
+  }
+  const sourceDates = () => ({ hypixel: cat?.inputs?.hypixel || null, neu: cat?.inputs?.neuAt || null, neuCommit: cat?.inputs?.neu || null, lastPatch: o.lastPatchAt?.() || null });
+  /** Один спор целиком: даты и ссылки источников, прошлые значения, вики, патчи о вещи, влияние, история правок вещи */
+  function disputeDetail(key) {
+    need();
+    const d = disputeRows().find(x => x.key === key);
+    if (!d) throw Object.assign(new Error('Спор не найден: источники уже согласны или значение сменилось'), { status: 404 });
+    const prev = readGz('catalog-prev.json.gz')?.items?.[d.id] || null;
+    const pick = c => (c ? (d.field === 'rarity' ? c.rarity ?? null : c.stats?.[d.stat] ?? null) : null);
+    const prevAlt = prev?.alt ? (d.field === 'rarity' ? prev.alt.rarity?.neu ?? null : prev.alt.stats?.neu?.[d.stat] ?? null) : null;
+    const field = d.field === 'rarity' ? 'rarity' : 'stats';
+    const history = (review.log || []).filter(l => l.id === d.id && l.field === field).slice(0, 10).map(l => ({ at: l.at, version: l.version, why: l.why, from: l.from, summary: l.summary || null }));
+    return {
+      ...d, state: stateOfDispute(d), dates: sourceDates(),
+      links: { neu: `https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO/blob/master/items/${encodeURIComponent(d.id)}.json`, wiki: d.wiki, site: `/wiki/${encodeURIComponent(d.id)}` },
+      prev: prev ? { version: readGz('catalog-prev.json.gz')?.version || null, value: pick(prev), neu: prevAlt } : null,
+      patches: (o.patchesFor?.(d.id) || []).slice(0, 8), history,
+    };
+  }
+  /** Решение по спору: оставить Hypixel, взять NEU, своё значение (с обоснованием) или отложить. Действует сразу и в следующих сборках */
+  function decideDispute(key, body = {}, by = 'owner') {
+    need();
+    const d = disputeRows().find(x => x.key === key);
+    if (!d) throw Object.assign(new Error('Спор не найден'), { status: 404 });
+    const dec = { act: body.act, ...(body.act === 'own' ? { value: d.field === 'rarity' ? String(body.value).trim() : Number(body.value), reason: String(body.reason || '').trim().slice(0, 400), source: String(body.source || '').trim().slice(0, 300) || null } : {}), ...(body.act === 'defer' && body.reason ? { reason: String(body.reason).trim().slice(0, 400) } : {}) };
+    const err = D.validateDecision(d, dec);
+    if (err) throw Object.assign(new Error(err), { status: 400 });
+    review.disputes = { ...review.disputes, [key]: { ...dec, by: String(by).slice(0, 40), at: clock() } };
+    D.applyDisputeDecisions(cat, review.disputes);
+    saveCat(); saveReview();
+    return disputeDetail(key);
+  }
+  /** Показатели достоверности и счётчики споров — для плиток страницы */
+  function health() {
+    if (!D || !cat) return null;
+    const h = D.healthReport(cat);
+    const rows = disputeRows();
+    return { ...h, disputes: { open: rows.filter(r => !r.decision).length, all: rows.length }, stale: hypixelStale(), dates: sourceDates() };
+  }
+  /** Вещи одного показателя (переход с плитки) */
+  function healthList(key) {
+    need();
+    const r = D.healthItems(cat, key);
+    if (!r) throw Object.assign(new Error('Нет такого показателя'), { status: 404 });
+    return r;
+  }
+  /** Поиск вещи по id и названию */
+  const find = q => { need(); return D.findItems(cat, q); };
+  const safeHealth = () => { try { return health(); } catch (e) { console.warn('[справочник] показатели:', e.message); return null; } };
+
   return {
-    run, due, checkHypixel, decide, verdict, queue, watchView, detail, acceptGuard,
+    run, due, checkHypixel, decide, verdict, queue, watchView, detail, acceptGuard, disputesView, disputeDetail, decideDispute, health, healthList, find,
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
     status: () => ({ version: cat?.version || null, builtAt: cat?.builtAt || null, nextAt: cat ? cat.builtAt + every : null, running: !!running, lastError, history,
-      hypixel: { updatedAt: cat?.inputs?.hypixel || null, checkedAt: hyCheckedAt || null, everyMin: o.watchEveryMin || 15 }, watch: watchView() }),
+      hypixel: { updatedAt: cat?.inputs?.hypixel || null, checkedAt: hyCheckedAt || null, everyMin: o.watchEveryMin || 15 }, watch: watchView(), health: safeHealth() }),
     report: () => cat?.report || null,
     item: id => cat?.items?.[id] || cat?.items?.[String(id).toUpperCase()] || null,
     meta: () => (cat ? { version: cat.version, builtAt: cat.builtAt, core: cat.core || null, schema: cat.schema, attribution: cat.attribution, inputs: cat.inputs, totals: cat.report?.totals || null } : null),
@@ -234,7 +307,7 @@ export function createCatalogJob(o) {
 }
 
 /** Страница «Владельцу» → «Справочник»: отчёт и кнопка «Пересобрать сейчас» */
-export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requireAdmin }) {
+export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requireAdmin, json = (req, res, next) => next() }) {
   app.get('/api/admin/catalog', need('catalog.report'), (req, res) => {
     res.set('Cache-Control', 'no-store').json({ ...job.status(), report: job.report() });
   });
@@ -250,6 +323,15 @@ export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requir
   app.get('/api/admin/catalog/review/:key', need('catalog.report'), (req, res) => {
     try { res.set('Cache-Control', 'no-store').json(job.detail(req.params.key)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });
+  const wrap = f => (req, res) => { try { res.set('Cache-Control', 'no-store').json(f(req)); } catch (e) { res.status(e.status || 500).json({ error: e.message }); } };
+  // Споры Hypixel и NEU: список, один спор целиком, решение (оставить Hypixel, взять NEU, своё значение с обоснованием, отложить)
+  app.get('/api/admin/catalog/disputes', need('catalog.report'), wrap(() => job.disputesView()));
+  app.get('/api/admin/catalog/disputes/:key', need('catalog.report'), wrap(req => job.disputeDetail(req.params.key)));
+  app.post('/api/admin/catalog/disputes/:key', need('catalog.review'), json, wrap(req => job.decideDispute(req.params.key, req.body || {}, req.user?.name || req.user?.id || 'owner')));
+  // Показатели достоверности и вещи каждого показателя; поиск вещи по id и названию
+  app.get('/api/admin/catalog/health', need('catalog.report'), wrap(() => job.health()));
+  app.get('/api/admin/catalog/health/:metric', need('catalog.report'), wrap(req => job.healthList(req.params.metric)));
+  app.get('/api/admin/catalog/find', need('catalog.report'), wrap(req => ({ items: job.find(String(req.query.q || '').slice(0, 80)) })));
   // Правки из NEU/SkyHanni/вики: «Принять» / «Отклонить» (право catalog.review; пока прав нет — только владелец)
   app.post('/api/admin/catalog/review/:key/:act', need('catalog.review'), (req, res) => {
     try { res.json({ change: job.decide(req.params.key, req.params.act), watch: job.watchView() }); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }

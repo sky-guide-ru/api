@@ -774,8 +774,26 @@ const catalogJob = createCatalogJob({
   dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu,
   watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, watchGuard: catalogCore.watchGuard, holdUnreviewed: catalogCore.holdUnreviewed, annotate: catalogCore.annotate, FIELD_LABEL: catalogCore.FIELD_LABEL } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
+  disputes: catalogCore.listDisputes ? catalogCore : null, patchesFor: id => patchesOf(id), lastPatchAt: () => lastPatchAt(),
 });
-mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need });
+mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need, json: express.json({ limit: '4kb' }) });
+// Споры источников в справочнике: какие посты Hypixel называют вещь и когда вышел последний патч (данные Hypixel старше — спор не решается за Hypixel)
+const PATCH_TITLE = /\b0\.\d+(\.\d+)?\b/; // пост об обновлении с номером версии: «Hypixel SkyBlock 0.28 - …»
+const livePosts = () => { try { return (hypixelNewsJob.posts?.() || []).filter(p => p.stage === 'live' && p.skyblock !== false); } catch { return []; } };
+let patchIdx = { key: null, map: new Map() };
+function patchesOf(id) {
+  const posts = livePosts(), key = `${catalogJob.get()?.version}|${posts.length}`;
+  if (patchIdx.key !== key) {
+    const map = new Map();
+    for (const p of posts) for (const x of touchedOf(p)?.have || []) { if (!map.has(x.id)) map.set(x.id, []); map.get(x.id).push({ id: p.id, date: p.date, title: p.srcTitle || p.wikiTitle || '', patch: PATCH_TITLE.test(p.srcTitle || ''), source: p.source || null }); }
+    patchIdx = { key, map };
+  }
+  return patchIdx.map.get(id) || [];
+}
+function lastPatchAt() {
+  const t = livePosts().filter(p => PATCH_TITLE.test(p.srcTitle || '')).map(p => Date.parse(p.date)).filter(Number.isFinite);
+  return t.length ? Math.max(...t) : null;
+}
 // «Что затронуто» постом: словарь имён справочника строится один раз на версию справочника
 let touchIdx = { v: null, idx: null };
 const touchedOf = post => {

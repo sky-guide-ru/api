@@ -66,6 +66,11 @@
 ## /api/admin
 
 - `GET /api/admin/catalog`
+- `GET /api/admin/catalog/disputes`
+- `GET /api/admin/catalog/disputes/:key`
+- `GET /api/admin/catalog/find`
+- `GET /api/admin/catalog/health`
+- `GET /api/admin/catalog/health/:metric`
 - `GET /api/admin/catalog/review/:key`
 - `GET /api/admin/discord`
 - `GET /api/admin/feedback`
@@ -79,6 +84,7 @@
 - `GET /api/admin/monitor/day/:day`
 - `GET /api/admin/status`
 - `GET /api/admin/surveys`
+- `POST /api/admin/catalog/disputes/:key`
 - `POST /api/admin/catalog/guard/accept`
 - `POST /api/admin/catalog/rebuild`
 - `POST /api/admin/catalog/review/:key/:act`
