@@ -582,11 +582,9 @@ app.use('/api', (req, res, next) => {
       const error = new Error('Игрок попросил не показывать его профиль на этом сайте'); error.code = 'HIDDEN'; throw error;
     }
   };
-  // Сколько запрос ждал профиль (Hypixel, Mojang, первый разбор) — для учёта скорости: ожидание отдельно от работы сервера
-  req.sbView = async (o = {}) => {
-    const t = performance.now();
-    try { return await viewOf(o); } finally { req.sbWaitMs = (req.sbWaitMs || 0) + (performance.now() - t); }
-  };
+  // Чего и сколько запрос ждал (Mojang, Hypixel, разбор, анализ профиля) — для учёта скорости (perf.js WAIT_KINDS)
+  req.sbTiming = {};
+  req.sbView = o => viewOf(o);
   const viewOf = async ({ force = false, peek = false } = {}) => {
     // Гость без ника не получает «профиль по умолчанию» (это профиль владельца) — сайт просит ввести ник
     if (!want && req.sbGuest) { const e = new Error('Введи ник игрока'); e.code = 'NO_PLAYER'; throw e; }
@@ -599,7 +597,7 @@ app.use('/api', (req, res, next) => {
     }
     // Свой профиль друга обновляется чаще (раз в минуту, пока открыт), чужие — раз в 3 минуты
     const t0 = Date.now();
-    const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force });
+    const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force, timing: req.sbTiming });
     checkPublicPrivacy(v);
     // Кэш профилей: данные собраны до этого запроса — ушли сразу из памяти; собраны сейчас — ждали Hypixel
     if (!peek) perf.profileView(!!v.member && v.updatedAt < t0);

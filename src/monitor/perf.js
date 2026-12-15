@@ -15,6 +15,16 @@ const MIN = 60_000, HOUR = 60 * MIN;
 export const LAT_EDGES = [50, 100, 200, 400, 800, 1500, 3000, 6000]; // мс; последняя корзина — дольше 6 с
 // Пороги «медленных» ответов для счётчиков: сколько запросов дольше 1, 3, 6, 10 и 30 с (за 15 минут и по часам)
 export const SLOW_EDGES = [1000, 3000, 6000, 10_000, 30_000];
+// Чего ждал запрос (мс): поиск ника у Mojang, ответы Hypixel, разбор профиля, анализ профиля. Остальное время ответа —
+// своя работа сервера (сборка ответа, сжатие) и отправка
+export const WAIT_KINDS = ['mojang', 'hypixel', 'parse', 'analyze'];
+const noWaits = () => WAIT_KINDS.map(() => 0);
+/** { mojang, hypixel, parse, analyze } → массив по WAIT_KINDS, сумма не больше ms */
+function waitsOf(w, ms) {
+  const a = WAIT_KINDS.map(k => Math.max(0, Number(w?.[k]) || 0));
+  const sum = a.reduce((x, y) => x + y, 0);
+  return sum > ms && sum > 0 ? a.map(x => x * ms / sum) : a;
+}
 const KEEP_HOURS = 7 * 24, MAX_ROUTES = 60, WINDOW = 15 * MIN, MAX_WINDOW = 50_000, KEEP_BUILDS = 20;
 
 // Пороги тревог — только серьёзное (просьба владельца 28.11): сайт заметно тормозит у всех, вот-вот упадёт
@@ -108,8 +118,9 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     return h;
   }
 
-  /** Ответ сервера закончился. wait — сколько из ms запрос ждал загрузки профиля (Hypixel, Mojang, первый разбор) */
-  function record(route, ms, status, wait = 0) {
+  /** Ответ сервера закончился. waits — чего и сколько запрос ждал: { mojang, hypixel, parse, analyze } в мс */
+  function record(route, ms, status, waits = null) {
+    const wv = waitsOf(waits, ms);
     const now = clock(), h = hour(now);
     let r = h.routes[route];
     if (!r) {
@@ -121,9 +132,10 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     r.gt ||= SLOW_EDGES.map(() => 0);
     SLOW_EDGES.forEach((e, i) => { if (ms > e) r.gt[i]++; });
     r.max = Math.max(r.max || 0, Math.round(ms));
-    r.wait = (r.wait || 0) + Math.round(Math.min(wait, ms));
+    if (!Array.isArray(r.wt)) r.wt = noWaits();
+    wv.forEach((x, i) => { r.wt[i] += Math.round(x); });
     if (status >= 500) r.e5++;
-    win.push([now, ms, route, status >= 500 ? 1 : 0, Math.min(wait, ms)]);
+    win.push([now, ms, route, status >= 500 ? 1 : 0, wv]);
     while (win.length && (now - win[0][0] > WINDOW || win.length > MAX_WINDOW)) win.shift();
     dirty = true;
   }
@@ -140,7 +152,7 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
       const ms = Number(process.hrtime.bigint() - t0) / 1e6;
       // Оборванный посетителем запрос (закрыл вкладку) — не «медленный ответ», а его отсутствие
       if (!res.writableFinished && res.statusCode < 500) return;
-      record(perfRoute(req, res.statusCode), ms, res.statusCode, req.sbWaitMs || 0);
+      record(perfRoute(req, res.statusCode), ms, res.statusCode, req.sbTiming || null);
     };
     res.on('finish', fin); res.on('close', fin);
     next();
@@ -154,16 +166,18 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     // Окно хранит точное время каждого ответа: перцентили и максимум считаем по нему, а не по корзинам
     // (корзины кончаются на 6 с, и «дольше 6 с» прятало и 7 с, и 33 с)
     const all = [], per = new Map();
-    let e5 = 0, total = 0, waited = 0;
-    for (const [, ms, route, bad, wait = 0] of win) {
-      all.push(ms); e5 += bad; total += ms; waited += wait;
-      let p = per.get(route); if (!p) per.set(route, p = { n: 0, ms: [], wait: 0 });
-      p.n++; p.ms.push(ms); p.wait += wait;
+    let e5 = 0, total = 0;
+    const waited = noWaits();
+    for (const [, ms, route, bad, wv = noWaits()] of win) {
+      all.push(ms); e5 += bad; total += ms;
+      let p = per.get(route); if (!p) per.set(route, p = { n: 0, ms: [], wt: noWaits() });
+      p.n++; p.ms.push(ms);
+      wv.forEach((x, i) => { waited[i] += x; p.wt[i] += x; });
     }
     const sorted = all.sort((a, b) => a - b);
     const routes = [...per].map(([route, p]) => {
       const s = p.ms.sort((a, b) => a - b), over = overCounts(s);
-      return { route, n: p.n, p50: exactPercentile(s, 0.5), p95: exactPercentile(s, 0.95), max: Math.round(s.at(-1)), over, slow: over[1], waitShare: share(p.wait, s.reduce((a, x) => a + x, 0)) };
+      return { route, n: p.n, p50: exactPercentile(s, 0.5), p95: exactPercentile(s, 0.95), max: Math.round(s.at(-1)), over, slow: over[1], waits: waitShares(p.wt, s.reduce((a, x) => a + x, 0)) };
     }).sort((a, b) => b.p95 - a.p95 || b.n - a.n);
     const over = overCounts(sorted);
     const buckets = emptyBuckets(); for (const ms of sorted) buckets[bucketOf(ms)]++;
@@ -171,7 +185,7 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
       p95Bucket: latPercentile(buckets, 0.95),
       n: sorted.length, e5, p50: exactPercentile(sorted, 0.5), p95: exactPercentile(sorted, 0.95), p99: exactPercentile(sorted, 0.99),
       max: sorted.length ? Math.round(sorted.at(-1)) : null, over, slow: over[1], slowPct: sorted.length ? Math.round(over[1] / sorted.length * 1000) / 10 : 0,
-      waitShare: share(waited, total), routes,
+      waits: waitShares(waited, total), routes,
     };
   }
 
@@ -179,6 +193,15 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
   const sec = ms => (ms == null ? '—' : ms < 1000 ? `${Math.round(ms)} мс` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0).replace('.', ',')} с`);
   const bsec = ms => (ms != null && ms >= 10_000 ? 'больше 6 с' : sec(ms));
   const share = (part, whole) => (whole > 0 ? Math.round(part / whole * 100) : null);
+  /** Доли времени ответов, %: { mojang, hypixel, parse, analyze, own } — own = работа сервера и отправка */
+  const waitShares = (wt, whole) => {
+    if (!(whole > 0)) return null;
+    const o = Object.fromEntries(WAIT_KINDS.map((k, i) => [k, share(wt[i], whole)]));
+    o.own = Math.max(0, 100 - WAIT_KINDS.reduce((a, k) => a + o[k], 0));
+    return o;
+  };
+  const WAIT_LABEL = { mojang: 'Mojang (поиск ника)', hypixel: 'Hypixel', parse: 'разбор профиля', analyze: 'анализ профиля', own: 'работа сервера и отправка' };
+  const waitsText = w => Object.entries(w).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${WAIT_LABEL[k]} ${v}%`).join(', ');
   const overText = over => SLOW_EDGES.map((e, i) => `${e / 1000} с — ${ru(over[i])}`).join(', ');
   const ru = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const kb = b => `${ru(b / 1024)} КБ`;
@@ -230,7 +253,7 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
         `За 15 минут ${ru(w.n)} запросов, из них дольше 3 с — ${ru(w.slow)}.`,
         `Время ответа: половина до ${sec(w.p50)}, 95% до ${sec(w.p95)}, 99% до ${sec(w.p99)}, самый долгий ${sec(w.max)}.`,
         `Дольше ${overText(w.over)}.`,
-        w.waitShare != null ? `Ожидание загрузки профиля (Hypixel, Mojang, первый разбор) — ${w.waitShare}% всего времени ответов, остальное — работа сервера и отправка.` : null,
+        w.waits ? `Куда ушло время ответов: ${waitsText(w.waits)}.` : null,
         top.length ? `Медленнее всех: ${top.map(r => `${r.route} — ${ru(r.slow)} из ${ru(r.n)} дольше 3 с, 95% до ${sec(r.p95)}, самый долгий ${sec(r.max)}`).join('; ')}.` : null,
       ].filter(Boolean).join(' ')));
     }
@@ -271,8 +294,10 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     for (const h of list) {
       let hn = 0, he5 = 0; const hb = emptyBuckets();
       for (const [route, r] of Object.entries(h.routes || {})) {
-        let t = routes.get(route); if (!t) routes.set(route, t = { n: 0, b: emptyBuckets(), e5: 0, sum: 0, gt: SLOW_EDGES.map(() => 0), max: 0, wait: 0 });
-        t.n += r.n; t.e5 += r.e5; t.sum += r.sum; t.max = Math.max(t.max, r.max || 0); t.wait += r.wait || 0;
+        let t = routes.get(route); if (!t) routes.set(route, t = { n: 0, b: emptyBuckets(), e5: 0, sum: 0, gt: SLOW_EDGES.map(() => 0), max: 0, wt: noWaits(), measured: 0, msMeasured: 0 });
+        t.n += r.n; t.e5 += r.e5; t.sum += r.sum; t.max = Math.max(t.max, r.max || 0);
+        // Часы до 15.12.2026 без счётчиков медленных и ожидания: доли считаем только по часам, где они есть
+        if (Array.isArray(r.wt)) { r.wt.forEach((v, i) => { t.wt[i] += v; }); t.msMeasured += r.sum; t.measured += r.n; }
         (r.gt || []).forEach((v, i) => { t.gt[i] += v; });
         r.b.forEach((v, i) => { t.b[i] += v; all[i] += v; hb[i] += v; });
         hn += r.n; he5 += r.e5;
@@ -292,7 +317,7 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     }
     return {
       hours: n, requests: reqs, e5, p50: latPercentile(all, 0.5), p95: latPercentile(all, 0.95), peak,
-      routes: [...routes].map(([route, t]) => ({ route, n: t.n, e5: t.e5, avg: Math.round(t.sum / t.n), p50: latPercentile(t.b, 0.5), p95: latPercentile(t.b, 0.95), p99: latPercentile(t.b, 0.99), max: t.max || null, over: t.gt, waitShare: share(t.wait, t.sum) })),
+      routes: [...routes].map(([route, t]) => ({ route, n: t.n, e5: t.e5, avg: Math.round(t.sum / t.n), p50: latPercentile(t.b, 0.5), p95: latPercentile(t.b, 0.95), p99: latPercentile(t.b, 0.99), max: t.max || null, over: t.measured ? t.gt : null, waits: t.measured ? waitShares(t.wt, t.msMeasured) : null })),
       hypixel: hyp, cache: { ...cache, rate: cache.hit + cache.miss ? Math.round(cache.hit / (cache.hit + cache.miss) * 100) : null },
       sys: { cpuAvg: sys.n ? Math.round(sys.cpuSum / sys.n) : null, cpuMax: sys.cpuMax, rssMax: sys.rssMax, limitMb: sys.limitMb, freeMin: sys.freeMin, lagMax: sys.lagMax, diskFreeGb: sys.diskFreeGb, diskTotalGb: sys.diskTotalGb },
       perHour,
@@ -327,10 +352,10 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
   function summary() {
     const day = period(24), w = windowStats();
     return {
-      window: { minutes: WINDOW / MIN, n: w.n, e5: w.e5, p50: w.p50, p95: w.p95, p99: w.p99, max: w.max, over: w.over, slow: w.slow, slowPct: w.slowPct, waitShare: w.waitShare, routes: w.routes.slice(0, 10) },
+      window: { minutes: WINDOW / MIN, n: w.n, e5: w.e5, p50: w.p50, p95: w.p95, p99: w.p99, max: w.max, over: w.over, slow: w.slow, slowPct: w.slowPct, waits: w.waits, routes: w.routes.slice(0, 10) },
       day: { ...day, routes: day.routes.sort((a, b) => b.p95 - a.p95 || b.n - a.n).slice(0, 25) },
       weight: builds.at(-1) || null, weightPrev: builds.at(-2) || null,
-      limits: LIMITS, edges: LAT_EDGES, slowEdges: SLOW_EDGES,
+      limits: LIMITS, edges: LAT_EDGES, slowEdges: SLOW_EDGES, waitKinds: WAIT_KINDS,
     };
   }
 

@@ -252,7 +252,7 @@ test('monitor: тревога уходит и на почту, и в Discord; с
 test('всплеск 15.12: точные p95/p99/максимум, счётчики 1/3/6/10/30 с и ожидание профиля в тревоге, без «дольше дольше»', async () => {
   const t = make();
   for (let i = 0; i < 416; i++) t.p.record('/api/guides', 120, 200);
-  for (let i = 0; i < 250; i++) t.p.record('/api/state', 33_300, 200, 33_200);
+  for (let i = 0; i < 250; i++) t.p.record('/api/state', 33_300, 200, { mojang: 33_200 });
   for (let i = 0; i < 35; i++) t.p.record('/api/state', 90, 200);
   await t.p.tick();
   const a = t.alerts.find(x => x.key === 'perf-slow');
@@ -261,7 +261,7 @@ test('всплеск 15.12: точные p95/p99/максимум, счётчи�
   assert.match(a.title, /35,7% запросов дольше 3 с/);
   assert.match(a.text, /самый долгий 33 с/);
   assert.match(a.text, /30 с — 250/);
-  assert.match(a.text, /Ожидание загрузки профиля .* 9\d%/);
+  assert.match(a.text, /Куда ушло время ответов: Mojang \(поиск ника\) 99%/);
   assert.match(a.text, /\/api\/state — 250 из 285 дольше 3 с/);
   const w = t.p.summary().window;
   assert.equal(w.max, 33_300);
@@ -270,6 +270,20 @@ test('всплеск 15.12: точные p95/p99/максимум, счётчи�
   const st = t.p.period(24).routes.find(r => r.route === '/api/state');
   assert.equal(st.max, 33_300);
   assert.deepEqual(st.over, [250, 250, 250, 250, 250]);
+  assert.equal(st.waits.mojang, 100);
+  assert.equal(st.waits.hypixel, 0);
+  assert.equal(w.waits.mojang, 99);
+});
+
+test('часы до 15.12 без счётчиков ожидания: доли не выдумываются, считаются только по новым часам', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'metrics'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'metrics', 'perf.json'), JSON.stringify({ hours: { '2026-11-28T09': { routes: { '/api/state': { n: 10, b: [10, 0, 0, 0, 0, 0, 0, 0, 0], e5: 0, sum: 500 } } } } }));
+  const t = make({ dir });
+  assert.equal(t.p.period(24).routes.find(r => r.route === '/api/state').waits, null);
+  t.p.record('/api/state', 1000, 200, { hypixel: 600, analyze: 300 });
+  const st = t.p.period(24).routes.find(r => r.route === '/api/state');
+  assert.deepEqual(st.waits, { mojang: 0, hypixel: 60, parse: 0, analyze: 30, own: 10 });
 });
 
 test('условие тревоги не изменилось: p95 2 с (корзина до 3 с) будит, как и до 15.12; статус в Discord — точное время', async () => {
