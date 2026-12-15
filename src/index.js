@@ -7,11 +7,13 @@ import { PARTS, statePart, partVersions, lightAnalysis, lightMember } from '@sky
 import { createStatus, HYPIXEL_LIMIT } from './status.js';
 import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, resolveName, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
 import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
+import { createPlanGraph, mountPlanGraph } from './plan-graph.js';
+import { createFactsLayer, mountFactsRoutes } from './catalog-facts.js';
+import * as corePlan from '@sky-guide/core/plan/index.js';
+import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import { rankFor } from '@sky-guide/core/rank.js';
 import { bingoRawFor, statusFor, knownStatus, skyblockNews } from '@sky-guide/core/live.js';
 import { guildFor } from '@sky-guide/core/guild.js';
-import * as corePlan from '@sky-guide/core/plan/index.js';
-import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -37,7 +39,7 @@ import * as moneyMod from '@sky-guide/core/analysis/money.js';
 import { getItemsResource, getCollectionsResource, getSkillsResource, getElection, getBingoResource } from '@sky-guide/core/hypixel.js';
 import { loadSkyhanni } from '@sky-guide/core/skyhanni.js';
 import { loadWiki } from '@sky-guide/core/wiki.js';
-import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
+import { buildCatalog, priceCard, validateFacts, applyFacts, edgeKey, edgeFingerprint } from '@sky-guide/core/catalog/index.js';
 // слежение за Hypixel (core ≥ 0.5.57): namespace-импорт, чтобы старый core не ломал запуск
 import * as catalogCore from '@sky-guide/core/catalog/index.js';
 import * as hnewsCore from '@sky-guide/core/hypixel-news/index.js';
@@ -770,9 +772,14 @@ mountFeedbackRoutes(app, { express, feedback, clientIp: auth.clientIp, requireAd
 // граф плана берёт источники вещей и узлы из справочника: подхватываем каждую новую сборку
 let planCat = null;
 function planCatalog() { let c = null; try { c = catalogJob.get(); } catch { c = null; } if (c && c !== planCat) { corePlan.setCatalog(c); planCat = c; } }
+// Правки фактов справочника владельцем (data/facts-overlay.json): сборщик применяет слой сам, после сохранения он ложится на справочник сразу
+const factsLayer = createFactsLayer({
+  file: path.join(config.dataDir, 'facts-overlay.json'), facts: { validateFacts, applyFacts, edgeKey, edgeFingerprint }, getCatalog: () => catalogJob.get(),
+  onChange: e => { catalogJob.live(e); corePlan.setCatalog(e); planCat = e; }, rebuild: () => { catalogJob.run({ reason: 'правка фактов' }).catch(() => null); },
+});
 const catalogJob = createCatalogJob({
   dataDir: config.dataDir, coreVersion: corePkg.version || null, neu: () => neu,
-  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, holdUnreviewed: catalogCore.holdUnreviewed } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: buildCatalog,
+  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, holdUnreviewed: catalogCore.holdUnreviewed } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: input => buildCatalog({ ...input, facts: factsLayer.ops() }), onBuilt: c => { corePlan.setCatalog(c); planCat = c; },
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
 });
 mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need });
@@ -916,6 +923,13 @@ async function testDiscordAlert() {
 mountHypixelKey(app, {
   express, requireAdmin: auth.requireAdmin, key: hypixelKey,
   health: () => { const h = apiStats.snapshot().hypixel; return h.keyErrorAt > (h.keyOkAt || 0) ? { state: 'invalid', error: h.keyError } : { state: h.keyOkAt ? 'ok' : 'unknown' }; },
+});
+// Редактор нод «Что делать» (только владельцу): слой правок data/plan-overlay.json поверх графа core
+{ const c0 = factsLayer.effective(); if (c0) { catalogJob.live(c0); corePlan.setCatalog(c0); } }
+const planGraph = createPlanGraph({ file: path.join(config.dataDir, 'plan-overlay.json'), core: corePlan, makeCtx: advisorCtx });
+mountFactsRoutes(app, { express, requireAdmin: auth.requireAdmin, layer: factsLayer, whoami: req => req.sbUser?.name || 'владелец' });
+mountPlanGraph(app, {
+  express, requireAdmin: auth.requireAdmin, requireEditor: need('plan.edit'), requireViewer: need('plan.view'), graph: planGraph, viewFor: (req, name) => (name ? playerView(name) : req.sbView()), whoami: req => req.sbUser?.name || 'владелец',
 });
 mountBotSettings(app, { express, requireAdmin: auth.requireAdmin, need, isOwner: isOwnerReq, settings: botSettings, guild: botGuild, env: process.env, ownerDiscord: ownerDiscordId, testAlert: testDiscordAlert });
 app.post('/api/admin/monitor/test-discord', auth.requireAdmin, async (req, res) => {
