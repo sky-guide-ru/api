@@ -1401,7 +1401,7 @@ async function main() {
     const pushStatus = () => {
       if (!discordAlerts.statusEnabled) return;
       const a = status.adminStatus(), w = perf.windowStats(), hr = perf.period(1);
-      discordAlerts.updateStatus({ load: a.load, why: a.why, uptimeSec: a.uptimeSec, perHour: hr.requests, p95: w.p95 ?? hr.p95, e5: w.e5,
+      discordAlerts.updateStatus({ load: a.load, why: a.why, uptimeSec: a.uptimeSec, perHour: hr.requests, p95: w.p95 ?? hr.p95, p95Bucket: w.p95 == null && hr.p95 >= 10_000, e5: w.e5,
         hypixel: { used5m: a.hypixel.used5m, limit: a.hypixel.limit5m, paused: !!a.hypixel.paused }, cpu: a.cpu.server, at: Date.now() })
         .catch(e => console.warn('[discord: состояние]', e.message));
     };

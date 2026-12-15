@@ -166,7 +166,9 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
       return { route, n: p.n, p50: exactPercentile(s, 0.5), p95: exactPercentile(s, 0.95), max: Math.round(s.at(-1)), over, slow: over[1], waitShare: share(p.wait, s.reduce((a, x) => a + x, 0)) };
     }).sort((a, b) => b.p95 - a.p95 || b.n - a.n);
     const over = overCounts(sorted);
+    const buckets = emptyBuckets(); for (const ms of sorted) buckets[bucketOf(ms)]++;
     return {
+      p95Bucket: latPercentile(buckets, 0.95),
       n: sorted.length, e5, p50: exactPercentile(sorted, 0.5), p95: exactPercentile(sorted, 0.95), p99: exactPercentile(sorted, 0.99),
       max: sorted.length ? Math.round(sorted.at(-1)) : null, over, slow: over[1], slowPct: sorted.length ? Math.round(over[1] / sorted.length * 1000) / 10 : 0,
       waitShare: share(waited, total), routes,
@@ -220,7 +222,9 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     }
     // Скорость ответов за 15 минут
     const w = windowStats(now);
-    if (w.n >= LIMITS.slowMinRequests && w.p95 >= LIMITS.slowP95Ms) {
+    // Условие тревоги — как было до 15.12 (p95 по корзинам: верхняя граница корзины ≥ 3 с), чтобы чувствительность
+    // не изменилась. В тексте — точные цифры
+    if (w.n >= LIMITS.slowMinRequests && w.p95Bucket >= LIMITS.slowP95Ms) {
       const top = w.routes.filter(r => r.slow).slice(0, 4);
       fired.push(alert('perf-slow', `Сайт отвечает медленно: ${String(w.slowPct).replace('.', ',')}% запросов дольше 3 с`, [
         `За 15 минут ${ru(w.n)} запросов, из них дольше 3 с — ${ru(w.slow)}.`,

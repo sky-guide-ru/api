@@ -271,3 +271,16 @@ test('всплеск 15.12: точные p95/p99/максимум, счётчи�
   assert.equal(st.max, 33_300);
   assert.deepEqual(st.over, [250, 250, 250, 250, 250]);
 });
+
+test('условие тревоги не изменилось: p95 2 с (корзина до 3 с) будит, как и до 15.12; статус в Discord — точное время', async () => {
+  const t = make();
+  for (let i = 0; i < 400; i++) t.p.record('/api/state', 2000, 200);
+  await t.p.tick();
+  const a = t.alerts.find(x => x.key === 'perf-slow');
+  assert.ok(a, 'тревога должна сработать, как раньше');
+  assert.match(a.text, /95% до 2,0 с/);
+  const s = { load: 'low', why: 'ok', uptimeSec: 60, perHour: 10, e5: 0, hypixel: { used5m: 1, limit: 300, paused: false }, cpu: 5, at: T0 };
+  assert.match(statusMessage({ ...s, p95: 33_300 }).embeds[0].description, /у 95% ответ до 33 с/);
+  assert.match(statusMessage({ ...s, p95: 10_000, p95Bucket: true }).embeds[0].description, /у 5% ответ дольше 6 с/);
+  assert.doesNotMatch(statusMessage({ ...s, p95: 33_300 }).embeds[0].description, /до дольше/);
+});
