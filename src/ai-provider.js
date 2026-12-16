@@ -51,7 +51,9 @@ export async function checkProvider({ url, model, key }, { fetch = globalThis.fe
   const out = (state, extra = {}) => ({ state, at: t0, ms: Math.max(0, clock() - t0), ...extra });
   let r;
   try {
-    r = await fetch(`${url}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeout) });
+    const headers = { authorization: `Bearer ${key}` };
+    if (new URL(url).origin === 'https://api.anthropic.com') headers['anthropic-version'] = '2023-06-01';
+    r = await fetch(`${url}/models`, { headers, signal: AbortSignal.timeout(timeout) });
   } catch (e) {
     return out('down', { error: e?.name === 'TimeoutError' ? `нет ответа за ${timeout / 1000} с` : String(e?.cause?.code || e?.message || e).slice(0, 120) });
   }
