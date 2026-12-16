@@ -67,6 +67,7 @@
 
 ## /api/admin
 
+- `DELETE /api/admin/hypixel-news/provider`
 - `GET /api/admin/catalog`
 - `GET /api/admin/catalog/disputes`
 - `GET /api/admin/catalog/disputes/:key`
@@ -80,6 +81,7 @@
 - `GET /api/admin/feedback/:id/shot`
 - `GET /api/admin/hypixel-key`
 - `GET /api/admin/hypixel-news`
+- `GET /api/admin/hypixel-news/provider`
 - `GET /api/admin/hypixel-news/queue`
 - `GET /api/admin/leaderboard/removed`
 - `GET /api/admin/mail/check`
@@ -111,6 +113,7 @@
 - `POST /api/admin/hypixel-news/:id/submit`
 - `POST /api/admin/hypixel-news/:id/unpublish`
 - `POST /api/admin/hypixel-news/check`
+- `POST /api/admin/hypixel-news/provider/check`
 - `POST /api/admin/monitor/resolve`
 - `POST /api/admin/monitor/test-discord`
 - `POST /api/admin/monitor/test-mail`
@@ -123,6 +126,7 @@
 - `PUT /api/admin/discord/guild`
 - `PUT /api/admin/hypixel-key`
 - `PUT /api/admin/hypixel-news/:id`
+- `PUT /api/admin/hypixel-news/provider`
 - `PUT /api/admin/facts`
 - `PUT /api/admin/plan-graph`
 - `PUT /api/admin/hypixel-news/ai`
