@@ -17,7 +17,7 @@ function make(o = {}) {
   let s = { ...OK_SAMPLE, ...o.sample };
   let usage = { day: '2026-11-28', total: 100, kind: { profiles: 40 }, deduped: 5, limited: 0 };
   const p = createPerf({
-    dataDir: o.dir || tmp(), clock: () => now, tz: 'Asia/Yekaterinburg', sample: () => s, keyUsage: () => usage, webDist: o.webDist || '',
+    dataDir: o.dir || tmp(), clock: () => now, tz: 'Asia/Yekaterinburg', sample: () => s, keyUsage: () => usage, webDist: o.webDist || '', warmupMs: o.warmupMs ?? 0,
     alert: async (key, title, text) => { alerts.push({ key, title, text }); return true; },
   });
   return { p, alerts, set: t => { now = t; }, get now() { return now; }, setSample: x => { s = { ...s, ...x }; }, setUsage: x => { usage = { ...usage, ...x }; } };
@@ -286,17 +286,67 @@ test('часы до 15.12 без счётчиков ожидания: доли �
   assert.deepEqual(st.waits, { mojang: 0, hypixel: 60, parse: 0, analyze: 30, ai: 0, own: 10 });
 });
 
-test('условие тревоги не изменилось: p95 2 с (корзина до 3 с) будит, как и до 15.12; статус в Discord — точное время', async () => {
+test('порог тревоги по точному времени: p95 2,5 с (корзина «до 3 с») не будит, настоящие 3,5 с у 6% будят', async () => {
+  const a0 = make();
+  for (let i = 0; i < 400; i++) a0.p.record('/api/state', 2500, 200);
+  for (let i = 0; i < 3; i++) a0.p.record('/api/state', 4000, 200); // 0,7% долгих — как 16.12
+  await a0.p.tick();
+  assert.equal(a0.alerts.filter(x => x.key === 'perf-slow').length, 0, 'p95 2,5 с не должен будить');
+  assert.equal(a0.p.windowStats().siteP95, 2500);
   const t = make();
-  for (let i = 0; i < 400; i++) t.p.record('/api/state', 2000, 200);
+  for (let i = 0; i < 376; i++) t.p.record('/api/state', 100, 200);
+  for (let i = 0; i < 24; i++) t.p.record('/api/state', 3500, 200); // 6% дольше 3 с
   await t.p.tick();
   const a = t.alerts.find(x => x.key === 'perf-slow');
-  assert.ok(a, 'тревога должна сработать, как раньше');
-  assert.match(a.text, /95% до 2,0 с/);
+  assert.ok(a, 'у 6% дольше 3 с — тревога');
+  assert.match(a.title, /6% запросов дольше 3 с/);
   const s = { load: 'low', why: 'ok', uptimeSec: 60, perHour: 10, e5: 0, hypixel: { used5m: 1, limit: 300, paused: false }, cpu: 5, at: T0 };
   assert.match(statusMessage({ ...s, p95: 33_300 }).embeds[0].description, /у 95% ответ до 33 с/);
   assert.match(statusMessage({ ...s, p95: 10_000, p95Bucket: true }).embeds[0].description, /у 5% ответ дольше 6 с/);
   assert.doesNotMatch(statusMessage({ ...s, p95: 33_300 }).embeds[0].description, /до дольше/);
+});
+
+test('первые 3 минуты после запуска — отдельно: не в «Сейчас» и не в тревогу, но видны', async () => {
+  const t = make({ warmupMs: 3 * 60_000 });
+  for (let i = 0; i < 400; i++) t.p.record('/api/state', 5000, 200); // запуск: всё медленно
+  await t.p.tick();
+  assert.equal(t.alerts.filter(x => x.key === 'perf-slow').length, 0);
+  let w = t.p.windowStats();
+  assert.equal(w.n, 0);
+  assert.equal(w.startup.n, 400);
+  assert.equal(w.startup.slow, 400);
+  assert.equal(w.startup.max, 5000);
+  assert.equal(t.p.summary().window.startup.n, 400);
+  // после запуска те же медленные ответы будят, как обычно
+  t.set(T0 + 4 * 60_000);
+  for (let i = 0; i < 400; i++) t.p.record('/api/state', 5000, 200);
+  await t.p.tick();
+  assert.ok(t.alerts.find(x => x.key === 'perf-slow'), 'после запуска тревога работает');
+  w = t.p.windowStats();
+  assert.equal(w.n, 400);
+  assert.equal(w.startup.n, 400);
+});
+
+test('ожидание ИИ не поднимает «медленный сайт»: тревога считает время без ответа модели', async () => {
+  const t = make();
+  for (let i = 0; i < 250; i++) t.p.record('/api/state', 5_000, 200, { ai: 4_900 }); // долго из-за модели
+  for (let i = 0; i < 80; i++) t.p.record('/api/state', 90, 200);
+  await t.p.tick();
+  assert.equal(t.alerts.filter(x => x.key === 'perf-slow').length, 0, 'ИИ не будит тревогу');
+  const w = t.p.windowStats();
+  assert.equal(w.slow, 250, 'в «Сейчас» запросы к ИИ видны как есть');
+  assert.equal(w.siteSlow, 0);
+  // а реально медленный сайт на фоне ИИ — будит, и в тексте видна доля ИИ
+  const t2 = make();
+  for (let i = 0; i < 100; i++) t2.p.record('/api/live/ask', 6_000, 200, { ai: 5_900 });
+  for (let i = 0; i < 40; i++) t2.p.record('/api/state', 4_000, 200, { mojang: 3_900 });
+  for (let i = 0; i < 200; i++) t2.p.record('/api/state', 90, 200);
+  await t2.p.tick();
+  const a = t2.alerts.find(x => x.key === 'perf-slow');
+  assert.ok(a, 'медленный сайт будит');
+  assert.match(a.title, /11,8% запросов дольше 3 с/);
+  assert.match(a.text, /без ожидания модели ИИ — 40/);
+  assert.match(a.text, /ответ модели ИИ \d+%/);
 });
 
 test('ответ модели ИИ — отдельная часть времени; старые часы с четырьмя счётчиками не ломаются', async () => {
@@ -308,12 +358,7 @@ test('ответ модели ИИ — отдельная часть време�
   const st = t.p.period(24).routes.find(r => r.route === '/api/live/ask');
   assert.ok(st.waits.ai > 80, 'ИИ должен быть главной частью');
   assert.ok(Number.isFinite(st.waits.own));
-  for (let i = 0; i < 250; i++) t.p.record('/api/state', 5_000, 200, { ai: 4_900 });
-  for (let i = 0; i < 80; i++) t.p.record('/api/state', 90, 200);
   await t.p.tick();
-  const a = t.alerts.find(x => x.key === 'perf-slow');
-  assert.ok(a, 'ответы дольше 3 с будят, как и раньше, даже когда это ожидание ИИ');
-  assert.match(a.text, /ответ модели ИИ \d+%/);
 });
 
 test('timedAi: время create и stream идёт в «ИИ» запроса, снаружи запроса — молча', async () => {

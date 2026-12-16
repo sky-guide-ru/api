@@ -64,6 +64,9 @@ export function timedAi(client) {
   });
   return wrap(client);
 }
+// Первые минуты после запуска (каждое обновление сайта перезапускает api: база предметов, история цен, первый скан
+// аукциона) считаем отдельно: в «Сейчас» и в тревогу они не идут, на «Сервере» видны своим блоком
+export const WARMUP_MS = 3 * MIN;
 const KEEP_HOURS = 7 * 24, MAX_ROUTES = 60, WINDOW = 15 * MIN, MAX_WINDOW = 50_000, KEEP_BUILDS = 20;
 
 // Пороги тревог — только серьёзное (просьба владельца 28.11): сайт заметно тормозит у всех, вот-вот упадёт
@@ -135,13 +138,15 @@ export function pageWeight(dir) {
  *   hypixelLimit?: () => number, webDist?: string, alert?: (key: string, title: string, text: string) => Promise<boolean>,
  *   tz?: string }} o
  */
-export function createPerf({ dataDir, clock = () => Date.now(), sample = () => null, keyUsage = () => null, hypixelLimit = () => 300, webDist = '', alert = async () => false, tz = 'Europe/Moscow' } = {}) {
+export function createPerf({ dataDir, clock = () => Date.now(), sample = () => null, keyUsage = () => null, hypixelLimit = () => 300, webDist = '', alert = async () => false, tz = 'Europe/Moscow', warmupMs = WARMUP_MS } = {}) {
   const file = path.join(dataDir, 'metrics', 'perf.json');
   const read = (f, def) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return def; } };
   const saved = read(file, {});
   const hours = new Map(Object.entries(saved.hours || {}));
   let builds = Array.isArray(saved.builds) ? saved.builds : [];
-  const win = []; // ответы за последние 15 минут: [время, мс, адрес, 5xx]
+  const bootAt = clock();
+  const win = []; // ответы за последние 15 минут: [время, мс, адрес, 5xx, ожидания]; запуск — в warmWin
+  const warmWin = []; // ответы первых 3 минут после запуска: [мс, ожидание ИИ]
   let prevUsage = null, streak = { mem: 0, cpu: 0, lag: 0 }, dirty = false, lastWeightCheck = 0, weightMtime = 0, lastSave = 0;
 
   function hour(t = clock()) {
@@ -174,7 +179,9 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     if (!Array.isArray(r.wt)) r.wt = noWaits();
     wv.forEach((x, i) => { r.wt[i] = (r.wt[i] || 0) + Math.round(x); });
     if (status >= 500) r.e5++;
-    win.push([now, ms, route, status >= 500 ? 1 : 0, wv]);
+    // Запрос начался в первые минуты после запуска — это запуск, а не работа сайта
+    if (Math.max(bootAt, now - ms) - bootAt < warmupMs) { if (warmWin.length < 20_000) warmWin.push([ms, wv[WAIT_KINDS.indexOf('ai')] || 0]); }
+    else win.push([now, ms, route, status >= 500 ? 1 : 0, wv]);
     while (win.length && (now - win[0][0] > WINDOW || win.length > MAX_WINDOW)) win.shift();
     dirty = true;
   }
@@ -206,11 +213,13 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     while (win.length && now - win[0][0] > WINDOW) win.shift();
     // Окно хранит точное время каждого ответа: перцентили и максимум считаем по нему, а не по корзинам
     // (корзины кончаются на 6 с, и «дольше 6 с» прятало и 7 с, и 33 с)
-    const all = [], per = new Map();
+    const all = [], per = new Map(), site = [];
     let e5 = 0, total = 0;
     const waited = noWaits();
+    const AI = WAIT_KINDS.indexOf('ai');
     for (const [, ms, route, bad, wv = noWaits()] of win) {
       all.push(ms); e5 += bad; total += ms;
+      site.push(ms - (wv[AI] || 0)); // для тревоги: время самого сайта, без ожидания модели ИИ
       let p = per.get(route); if (!p) per.set(route, p = { n: 0, ms: [], wt: noWaits() });
       p.n++; p.ms.push(ms);
       wv.forEach((x, i) => { waited[i] += x; p.wt[i] += x; });
@@ -222,8 +231,13 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     }).sort((a, b) => b.p95 - a.p95 || b.n - a.n);
     const over = overCounts(sorted);
     const buckets = emptyBuckets(); for (const ms of sorted) buckets[bucketOf(ms)]++;
+    // Тревога по точному времени: корзины округляли p95 вверх (2,5 с → «до 3 с»), и сайт «медленный» будился при 0,3% долгих
+    const siteSorted = site.sort((a, b) => a - b), siteOver = siteSorted.reduce((n, ms) => n + (ms > LIMITS.slowP95Ms ? 1 : 0), 0);
+    const warm = warmWin.map(x => x[0]).sort((a, b) => a - b);
     return {
       p95Bucket: latPercentile(buckets, 0.95),
+      siteP95: exactPercentile(siteSorted, 0.95), siteSlow: siteOver, siteSlowPct: siteSorted.length ? Math.round(siteOver / siteSorted.length * 1000) / 10 : 0,
+      startup: warm.length ? { n: warm.length, p50: exactPercentile(warm, 0.5), p95: exactPercentile(warm, 0.95), max: Math.round(warm.at(-1)), over: overCounts(warm), slow: warm.filter(ms => ms > LIMITS.slowP95Ms).length, ai: warmWin.filter(x => x[1] > 0).length, at: bootAt, minutes: warmupMs / MIN } : null,
       n: sorted.length, e5, p50: exactPercentile(sorted, 0.5), p95: exactPercentile(sorted, 0.95), p99: exactPercentile(sorted, 0.99),
       max: sorted.length ? Math.round(sorted.at(-1)) : null, over, slow: over[1], slowPct: sorted.length ? Math.round(over[1] / sorted.length * 1000) / 10 : 0,
       waits: waitShares(waited, total), routes,
@@ -286,12 +300,12 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     }
     // Скорость ответов за 15 минут
     const w = windowStats(now);
-    // Условие тревоги — как было до 15.12 (p95 по корзинам: верхняя граница корзины ≥ 3 с), чтобы чувствительность
-    // не изменилась. В тексте — точные цифры
-    if (w.n >= LIMITS.slowMinRequests && w.p95Bucket >= LIMITS.slowP95Ms) {
+    // Условие тревоги: у 5% запросов время самого сайта (без ожидания модели ИИ) дольше 3 с — точное p95, не корзина.
+    // Порог прежний; не считаем первые 3 минуты после запуска (они отдельно в w.startup)
+    if (w.n >= LIMITS.slowMinRequests && w.siteP95 >= LIMITS.slowP95Ms) {
       const top = w.routes.filter(r => r.slow).slice(0, 4);
-      fired.push(alert('perf-slow', `Сайт отвечает медленно: ${String(w.slowPct).replace('.', ',')}% запросов дольше 3 с`, [
-        `За 15 минут ${ru(w.n)} запросов, из них дольше 3 с — ${ru(w.slow)}.`,
+      fired.push(alert('perf-slow', `Сайт отвечает медленно: ${String(w.siteSlowPct).replace('.', ',')}% запросов дольше 3 с`, [
+        `За 15 минут ${ru(w.n)} запросов, из них дольше 3 с — ${ru(w.slow)}${w.waits?.ai ? ` (без ожидания модели ИИ — ${ru(w.siteSlow)})` : ''}.`,
         `Время ответа: половина до ${sec(w.p50)}, 95% до ${sec(w.p95)}, 99% до ${sec(w.p99)}, самый долгий ${sec(w.max)}.`,
         `Дольше ${overText(w.over)}.`,
         w.waits ? `Куда ушло время ответов: ${waitsText(w.waits)}.` : null,
@@ -393,7 +407,7 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
   function summary() {
     const day = period(24), w = windowStats();
     return {
-      window: { minutes: WINDOW / MIN, n: w.n, e5: w.e5, p50: w.p50, p95: w.p95, p99: w.p99, max: w.max, over: w.over, slow: w.slow, slowPct: w.slowPct, waits: w.waits, routes: w.routes.slice(0, 10) },
+      window: { minutes: WINDOW / MIN, n: w.n, e5: w.e5, p50: w.p50, p95: w.p95, p99: w.p99, max: w.max, over: w.over, slow: w.slow, slowPct: w.slowPct, waits: w.waits, startup: w.startup, siteSlowPct: w.siteSlowPct, routes: w.routes.slice(0, 10) },
       day: { ...day, routes: day.routes.sort((a, b) => b.p95 - a.p95 || b.n - a.n).slice(0, 25) },
       weight: builds.at(-1) || null, weightPrev: builds.at(-2) || null,
       limits: LIMITS, edges: LAT_EDGES, slowEdges: SLOW_EDGES, waitKinds: WAIT_KINDS,
