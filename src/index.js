@@ -114,7 +114,7 @@ import { categoryKey } from '@sky-guide/core/market/categories.js';
 import { refreshWiki } from '@sky-guide/core/wiki/watch.js';
 import { securityHeaders, apiRateLimit, createConnLimiter, createRateLimiter } from './lib/guard.js';
 import { createMonitor, beaconHandler } from './monitor/index.js';
-import { createPerf } from './monitor/perf.js';
+import { createPerf, timedAi } from './monitor/perf.js';
 import { createDiscordAlerts } from './monitor/discord.js';
 import { createGeo } from './monitor/geo.js';
 import { sendMail, mailerInfo } from './lib/mailer.js';
@@ -589,7 +589,7 @@ app.use('/api', (req, res, next) => {
     }
   };
   // Чего и сколько запрос ждал (Mojang, Hypixel, разбор, анализ профиля) — для учёта скорости (perf.js WAIT_KINDS)
-  req.sbTiming = {};
+  req.sbTiming ||= {};
   req.sbView = o => viewOf(o);
   const viewOf = async ({ force = false, peek = false } = {}) => {
     // Гость без ника не получает «профиль по умолчанию» (это профиль владельца) — сайт просит ввести ник
@@ -839,10 +839,10 @@ const aiProvider = createAiProvider({ file: path.join(config.dataDir, 'ai-provid
 const hypixelNewsJob = createHypixelNewsJob({
   dataDir: config.dataDir, fetchJson: url => getJson(url, { timeout: 20_000 }), touched: touchedOf, review: reviewOf,
   client: async () => {
-    if (aiProvider.ready()) return aiProvider.client();
+    if (aiProvider.ready()) return timedAi(aiProvider.client());
     const key = (process.env.ANTHROPIC_API_KEY || '').trim();
     if (!key) return null;
-    return (hnClient ||= new (await import('@anthropic-ai/sdk')).default({ apiKey: key, maxRetries: 0 }));
+    return timedAi(hnClient ||= new (await import('@anthropic-ai/sdk')).default({ apiKey: key, maxRetries: 0 }));
   },
   // разделы сайта, на которые пересказ может ссылаться: гайды и общие страницы
   pages: () => [...GUIDE_LIST.map(g => ({ path: `guides/${g.id}`, title: `гайд ${g.title}` })),

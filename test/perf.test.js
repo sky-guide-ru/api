@@ -283,7 +283,7 @@ test('часы до 15.12 без счётчиков ожидания: доли �
   assert.equal(t.p.period(24).routes.find(r => r.route === '/api/state').waits, null);
   t.p.record('/api/state', 1000, 200, { hypixel: 600, analyze: 300 });
   const st = t.p.period(24).routes.find(r => r.route === '/api/state');
-  assert.deepEqual(st.waits, { mojang: 0, hypixel: 60, parse: 0, analyze: 30, own: 10 });
+  assert.deepEqual(st.waits, { mojang: 0, hypixel: 60, parse: 0, analyze: 30, ai: 0, own: 10 });
 });
 
 test('условие тревоги не изменилось: p95 2 с (корзина до 3 с) будит, как и до 15.12; статус в Discord — точное время', async () => {
@@ -297,4 +297,44 @@ test('условие тревоги не изменилось: p95 2 с (кор�
   assert.match(statusMessage({ ...s, p95: 33_300 }).embeds[0].description, /у 95% ответ до 33 с/);
   assert.match(statusMessage({ ...s, p95: 10_000, p95Bucket: true }).embeds[0].description, /у 5% ответ дольше 6 с/);
   assert.doesNotMatch(statusMessage({ ...s, p95: 33_300 }).embeds[0].description, /до дольше/);
+});
+
+test('ответ модели ИИ — отдельная часть времени; старые часы с четырьмя счётчиками не ломаются', async () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'metrics'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'metrics', 'perf.json'), JSON.stringify({ hours: { [new Date().toISOString().slice(0, 13)]: { routes: { '/api/live/ask': { n: 1, b: [1, 0, 0, 0, 0, 0, 0, 0, 0], e5: 0, sum: 100, wt: [0, 0, 0, 0] } } } } }));
+  const t = make({ dir });
+  t.p.record('/api/live/ask', 10_000, 200, { ai: 9_000 });
+  const st = t.p.period(24).routes.find(r => r.route === '/api/live/ask');
+  assert.ok(st.waits.ai > 80, 'ИИ должен быть главной частью');
+  assert.ok(Number.isFinite(st.waits.own));
+  for (let i = 0; i < 250; i++) t.p.record('/api/state', 5_000, 200, { ai: 4_900 });
+  for (let i = 0; i < 80; i++) t.p.record('/api/state', 90, 200);
+  await t.p.tick();
+  const a = t.alerts.find(x => x.key === 'perf-slow');
+  assert.ok(a, 'ответы дольше 3 с будят, как и раньше, даже когда это ожидание ИИ');
+  assert.match(a.text, /ответ модели ИИ \d+%/);
+});
+
+test('timedAi: время create и stream идёт в «ИИ» запроса, снаружи запроса — молча', async () => {
+  const { timedAi, addWait } = await import('../src/monitor/perf.js');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const { EventEmitter } = await import('node:events');
+  const client = timedAi({
+    messages: { create: async () => { await sleep(30); return 'ok'; }, stream: () => { const e = new EventEmitter(); setTimeout(() => e.emit('end'), 30); return e; } },
+    beta: { messages: { create: async () => { await sleep(30); return 'b'; } } },
+  });
+  assert.equal(await client.messages.create({}), 'ok');
+  addWait('ai', 5); // вне запроса — не падает
+  const t = make();
+  const req = { path: '/api/live/ask', method: 'POST', route: { path: '/api/live/ask' } };
+  const listeners = {};
+  const res = { statusCode: 200, writableFinished: true, on: (e, f) => { listeners[e] = f; } };
+  await new Promise(resolve => t.p.track(req, res, async () => {
+    await client.messages.create({});
+    await client.beta.messages.create({});
+    await new Promise(r => { client.messages.stream({}).on('end', r); });
+    resolve();
+  }));
+  assert.ok(req.sbTiming.ai >= 80, `ИИ ${req.sbTiming.ai}`);
 });
