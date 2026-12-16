@@ -85,10 +85,13 @@ test('адреса: только владельцу; публикация вид
     const checked = await call('POST', '/api/admin/hypixel-news/check');
     assert.equal(checked.json.posts[0].status, 'draft');
     assert.deepEqual((await call('GET', '/api/news')).json.hypixel, []);
+    assert.deepEqual((await call('GET', '/api/news/latest')).json.hypixel, []);
     const id = checked.json.posts[0].id;
     assert.equal((await call('PUT', `/api/admin/hypixel-news/${id}`, { ru: '# Новый заголовок\nВступление.\n- Cretan Urn: +30.' })).json.post.ru.title, 'Новый заголовок');
     assert.equal((await call('POST', `/api/admin/hypixel-news/${id}/publish`)).json.post.status, 'published');
     const news = (await call('GET', '/api/news')).json;
+    const [hint] = (await call('GET', '/api/news/latest')).json.hypixel;
+    assert.deepEqual(hint, { id, title: news.hypixel[0].title, summary: news.hypixel[0].top[0], stage: news.hypixel[0].stage });
     assert.equal(news.hypixel[0].title, 'Новый заголовок');
     assert.ok(!('text' in news.hypixel[0]), 'оригинал поста наружу не отдаётся');
     assert.equal((await call('POST', `/api/admin/hypixel-news/${id}/unpublish`)).json.post.status, 'draft');
@@ -125,4 +128,114 @@ test('Claude по расписанию: без ключа пост в очере
   assert.equal(p.status, 'published');
   assert.equal(job.queue().length, 0);
   assert.throws(() => job.setAi('x'), /key или schedule/);
+});
+
+function failingNews() {
+  let calls = 0, fail = true;
+  const client = async () => ({ messages: { create: async () => {
+    calls++;
+    if (fail) throw new Error('503');
+    return reply(good);
+  } } });
+  return { ...make({ autoPublish: true, extra: { client } }), attempts: () => calls, recover: () => { fail = false; } };
+}
+
+test('черновик после сбоя повторяется по расписанию, даже после перезапуска', async () => {
+  const a = failingNews();
+  await a.job.check();
+  const job = a.mk();
+  for (const minutes of [15, 60, 240]) {
+    const before = a.attempts();
+    a.tick(minutes * 60000 - 1);
+    await job.check();
+    assert.equal(a.attempts(), before);
+    a.tick(1);
+    await job.check();
+    assert.equal(a.attempts(), before + 1);
+  }
+  a.tick(86400000);
+  await job.check();
+  assert.equal(a.attempts(), 4);
+  a.recover();
+  await job.draft('2026-12-04-77');
+  assert.equal(job.published().length, 1);
+});
+
+test('старая ошибка 403 без времени повтора и смена режима', async () => {
+  const a = make({ ai: false });
+  await a.job.check();
+  const file = path.join(a.dir, 'hypixel-news.json');
+  const st = JSON.parse(fs.readFileSync(file));
+  st.posts[0].error = '403 verification_required';
+  fs.writeFileSync(file, JSON.stringify(st));
+  const job = createHypixelNewsJob({ dataDir: a.dir, fetchJson, clock: () => Date.UTC(2026, 11, 6),
+    client: async () => ({ messages: { create: async () => reply(good) } }), log: () => {} });
+  job.setAi('schedule');
+  await job.check();
+  assert.equal(job.published().length, 0);
+  job.setAi('key');
+  await job.check();
+  assert.equal(job.published().length, 1);
+  assert.equal((await job.status()).posts[0].error, null);
+});
+
+test('повтор входит в суточный лимит, после успеха больше запросов нет', async () => {
+  const a = failingNews();
+  await a.job.check();
+  const file = path.join(a.dir, 'hypixel-news.json');
+  const st = JSON.parse(fs.readFileSync(file));
+  st.auto.n = 8;
+  fs.writeFileSync(file, JSON.stringify(st));
+  const job = a.mk();
+  a.recover();
+  a.tick(3600000);
+  await job.check();
+  assert.equal(a.attempts(), 1);
+  a.tick(86400000);
+  await job.check();
+  await job.check();
+  assert.equal(a.attempts(), 2);
+  assert.equal(job.published().length, 1);
+});
+
+test('пустой ответ повторяется, готовый пересказ с замечаниями ждёт редактора', async () => {
+  let calls = 0;
+  const client = async () => ({ messages: { create: async () => reply(++calls === 1 ? {} :
+    { ...good, ru: body('Pet Growth', ['Cretan Urn: +35.']) }) } });
+  const { job, tick } = make({ autoPublish: true, extra: { client } });
+  await job.check();
+  tick(900000);
+  await job.check();
+  tick(86400000);
+  await job.check();
+  assert.equal(calls, 2);
+  const post = (await job.status()).posts[0];
+  assert.equal(post.status, 'draft');
+  assert.ok(post.warnings.length);
+});
+
+test('кнопка и автоматическая попытка делят запрос, пропущенная новость не публикуется', async () => {
+  const started = Promise.withResolvers(), response = Promise.withResolvers();
+  let calls = 0;
+  const client = async () => ({ messages: { create: async () => { calls++; started.resolve(); return response.promise; } } });
+  const { job } = make({ autoPublish: true, extra: { client } });
+  const check = job.check();
+  await started.promise;
+  const manual = job.draft('2026-12-04-77');
+  job.setStatus('2026-12-04-77', 'skipped');
+  response.resolve(reply(good));
+  await Promise.all([check, manual]);
+  assert.equal(calls, 1);
+  assert.equal((await job.status()).posts[0].status, 'skipped');
+  assert.equal(job.published().length, 0);
+});
+
+test('метка Alpha сильнее ответа модели, выбор редактора сохраняется', async () => {
+  const { job } = make({ answer: { ...good, stage: 'live' }, autoPublish: true });
+  await job.check();
+  const [p] = job.published();
+  assert.equal(p.stage, 'alpha');
+  job.edit(p.id, { stage: 'live' });
+  await job.draft(p.id);
+  assert.equal(job.published()[0].stage, 'live');
 });

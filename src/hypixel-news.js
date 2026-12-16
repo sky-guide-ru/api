@@ -6,10 +6,17 @@
 // touched(post) — «что затронуто» по справочнику (core hypixel-news/touched.js), review(post) — правки справочника по вещам поста.
 import fs from 'node:fs';
 import path from 'node:path';
-import { collectPosts, writeDraft, checkDraft, cleanBody, fixLinks, textToBody, bodyToText, publicPosts, postSource, STAGES } from '@sky-guide/core/hypixel-news/index.js';
+import { collectPosts, writeDraft, checkDraft, cleanBody, fixLinks, textToBody, bodyToText, publicPosts, postSource, postStage, STAGES } from '@sky-guide/core/hypixel-news/index.js';
 
 const HOUR = 3600_000;
 const KEEP = 120;        // сколько постов хранить
+const RETRY_DELAYS = [HOUR / 4, HOUR, 4 * HOUR];
+// Старые записи с error без счётчика получают новую попытку при ближайшей проверке.
+function due(p, now) {
+  return p.status === 'new' && !p.ru && (!p.error ||
+    ((p.draftFailures || 0) <= RETRY_DELAYS.length && (p.retryAt || 0) <= now));
+}
+
 const AUTO_PER_DAY = 8;  // потолок автоматических черновиков в сутки (расход ключа Claude)
 
 /**
@@ -37,23 +44,42 @@ export function createHypixelNewsJob(o) {
   const pages = () => { try { return o.pages?.() || []; } catch { return []; } };
   const allowed = () => pages().map(p => p.path);
 
-  async function draft(id, { auto = false } = {}) {
+  // Кнопка владельца и фоновая проверка могут совпасть.
+  const drafting = new Map();
+  function draft(id, opts) {
+    if (!drafting.has(id)) drafting.set(id, generate(id, opts).finally(() => drafting.delete(id)));
+    return drafting.get(id);
+  }
+
+  async function generate(id, { auto = false } = {}) {
     const p = find(id);
     if (!p) throw Object.assign(new Error('Пост не найден'), { status: 404 });
     const client = await o.client();
-    if (!client) throw Object.assign(new Error('Нет ключа ANTHROPIC_API_KEY: черновик написать некому'), { status: 409 });
+    if (!client) throw Object.assign(new Error('Нет ключа ИИ (ни своего поставщика, ни ANTHROPIC_API_KEY): черновик написать некому'), { status: 409 });
     if (auto) {
+      if (st.ai !== 'key' || !due(p, clock())) return p;
       const day = new Date(clock()).toISOString().slice(0, 10);
       if (st.auto?.day !== day) st.auto = { day, n: 0 };
       if (st.auto.n >= AUTO_PER_DAY) return p;
       st.auto.n++;
+      save();
     }
     try {
       const d = await writeDraft(client, p, { pages: pages() });
-      Object.assign(p, { ru: d.ru, en: d.en, stage: d.stage, skyblock: d.skyblock, warnings: d.warnings, usage: d.usage, model: d.model, draftedAt: clock(), error: null });
+      if (d.skyblock && (!d.ru?.title || !d.ru.top?.length)) throw new Error("Пустой пересказ: нужен заголовок и пункты");
+      if (auto && (p.status !== 'new' || p.ru)) return p;
+      delete p.draftFailures;
+      delete p.retryAt;
+      Object.assign(p, { ru: d.ru, en: d.en, stage: postStage(p, d.stage), skyblock: d.skyblock, warnings: d.warnings, usage: d.usage, model: d.model, draftedAt: clock(), error: null });
       if (p.status === 'new') p.status = d.skyblock ? 'draft' : 'skipped';
       maybePublish(p);
     } catch (e) {
+      if (auto && (p.status !== 'new' || p.ru)) return p;
+      if (p.status === 'new') {
+        p.draftFailures = (p.draftFailures || 0) + 1;
+        const delay = RETRY_DELAYS[p.draftFailures - 1];
+        p.retryAt = delay ? clock() + delay : null;
+      }
       p.error = String(e?.message || e);
       save();
       throw e;
@@ -82,7 +108,7 @@ export function createHypixelNewsJob(o) {
     const body = x => (typeof x === 'string' ? fixLinks(textToBody(x), allowed()) : fixLinks(cleanBody(x), allowed()));
     const d = { ru: body(ru), en: body(en) };
     if (!d.ru?.title || !d.ru.top?.length) throw Object.assign(new Error('Пустой пересказ: нужен заголовок и пункты'), { status: 400 });
-    Object.assign(p, { ru: d.ru, en: d.en, stage: STAGES.includes(stage) ? stage : p.stage, skyblock: true, warnings: checkDraft(d, p), model: String(by).slice(0, 40), draftedAt: clock(), error: null });
+    Object.assign(p, { ru: d.ru, en: d.en, stage: postStage(p, stage), skyblock: true, warnings: checkDraft(d, p), model: String(by).slice(0, 40), draftedAt: clock(), error: null });
     if (p.status === 'new') p.status = 'draft';
     maybePublish(p);
     save();
@@ -102,12 +128,12 @@ export function createHypixelNewsJob(o) {
     running = (async () => {
       try {
         const fresh = await collectPosts({ fetchJson: o.fetchJson, known: id => !!find(id), now: clock() });
-        for (const f of fresh) st.posts.push({ ...f, status: 'new', stage: f.alpha ? 'alpha' : f.announcement ? 'shop' : 'live', foundAt: clock() });
+        for (const f of fresh) st.posts.push({ ...f, status: 'new', stage: postStage(f), foundAt: clock() });
         st.checkedAt = clock(); lastError = null;
         save();
         if (fresh.length) log(`[новости Hypixel] новых постов: ${fresh.length}`);
         if (drafts && st.ai !== 'schedule' && await o.client()) {
-          for (const p of st.posts.filter(x => x.status === 'new' && !x.error).reverse()) await draft(p.id, { auto: true }).catch(e => console.warn('[новости Hypixel] черновик:', e.message));
+          for (const p of st.posts.filter(x => due(x, clock())).reverse()) await draft(p.id, { auto: true }).catch(e => console.warn('[новости Hypixel] черновик:', e.message));
         }
         return fresh.length;
       } catch (e) {
@@ -125,7 +151,7 @@ export function createHypixelNewsJob(o) {
     if (!p) throw Object.assign(new Error('Пост не найден'), { status: 404 });
     if (typeof ru === 'string') p.ru = fixLinks(textToBody(ru), allowed());
     if (typeof en === 'string') p.en = fixLinks(textToBody(en), allowed());
-    if (STAGES.includes(stage)) p.stage = stage;
+    if (STAGES.includes(stage)) { p.stage = stage; p.stageEdited = true; }
     if (p.ru) { p.warnings = checkDraft({ ru: p.ru, en: p.en || cleanBody(null) }, p); if (p.status === 'new') p.status = 'draft'; }
     p.editedAt = clock();
     save();
@@ -142,9 +168,13 @@ export function createHypixelNewsJob(o) {
     return p;
   }
 
+  // У старых ручных правок ещё нет stageEdited.
+  const labelled = p => p.editedAt ? p : { ...p, stage: postStage(p, p.stage) };
   const adminPost = p => ({
-    id: p.id, date: p.date, status: p.status, stage: p.stage, srcTitle: p.srcTitle, source: postSource(p), wikiTitle: p.wikiTitle, skyblock: p.skyblock !== false,
+    id: p.id, date: p.date, status: p.status, stage: labelled(p).stage, srcTitle: p.srcTitle, source: postSource(p), wikiTitle: p.wikiTitle, skyblock: p.skyblock !== false,
     ru: p.ru || null, en: p.en || null, ruText: p.ru ? bodyToText(p.ru) : '', enText: p.en ? bodyToText(p.en) : '',
+    retryAt: p.status === 'new' && st.ai === 'key' ? p.retryAt : undefined,
+    draftFailures: p.draftFailures || 0,
     warnings: p.warnings || [], error: p.error || null, draftedAt: p.draftedAt || null, publishedAt: p.publishedAt || null, chars: String(p.text || '').length,
     autoPublished: !!p.autoPublished, model: p.model || null,
     touched: safe(() => o.touched?.(p)) || null, review: safe(() => o.review?.(p)) || [],
@@ -154,9 +184,9 @@ export function createHypixelNewsJob(o) {
   return {
     check, draft, edit, setStatus, queue, submit, setAi, ai: () => st.ai,
     // посты как есть (только чтение): справочнику — какие патчи называют вещь и когда вышел последний
-    posts: () => st.posts,
+    posts: () => st.posts.map(labelled),
     tick: () => (clock() - (st.checkedAt || 0) >= every ? check().catch(() => null) : null),
-    published: lang => publicPosts(st.posts, lang),
+    published: lang => publicPosts(st.posts.map(labelled), lang),
     status: async () => ({ checkedAt: st.checkedAt || null, running: !!running, error: lastError, ai: !!(await o.client().catch(() => null)), aiMode: st.ai, autoPublish,
       waitingClaude: st.posts.filter(p => p.status === 'new' && !p.ru).length, posts: st.posts.map(adminPost) }),
     adminPost,
