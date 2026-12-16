@@ -3,6 +3,11 @@
 import express from 'express';
 import { createLiveAdvisor } from '@sky-guide/core/live-advisor/index.js';
 import { isEn, translateDeep } from '@sky-guide/core/i18n/lang.js';
+import { timedAi } from '../../monitor/perf.js';
+
+// Клиент Claude с учётом времени ожидания модели на странице «Сервер» (часть «ИИ»); без ключа клиента нет — как раньше
+const liveKey = (process.env.ANTHROPIC_API_KEY || '').trim();
+const liveClient = liveKey ? timedAi(new (await import('@anthropic-ai/sdk')).default({ apiKey: liveKey })) : null;
 
 /**
  * @param {{
@@ -15,7 +20,8 @@ import { isEn, translateDeep } from '@sky-guide/core/i18n/lang.js';
  */
 export function attachLiveAdvisor({ app, bus, state, deps, dataDir }) {
   const live = createLiveAdvisor({
-    apiKey: (process.env.ANTHROPIC_API_KEY || '').trim(),
+    apiKey: liveKey,
+    ...(liveClient ? { client: liveClient } : {}),
     model: process.env.LIVE_MODEL || undefined,
     dailyUsd: process.env.LIVE_DAILY_USD ? Number(process.env.LIVE_DAILY_USD) : undefined,
     tz: process.env.LIVE_TZ || undefined,

@@ -10,20 +10,59 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { gzipSync } from 'node:zlib';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 const MIN = 60_000, HOUR = 60 * MIN;
 export const LAT_EDGES = [50, 100, 200, 400, 800, 1500, 3000, 6000]; // мс; последняя корзина — дольше 6 с
 // Пороги «медленных» ответов для счётчиков: сколько запросов дольше 1, 3, 6, 10 и 30 с (за 15 минут и по часам)
 export const SLOW_EDGES = [1000, 3000, 6000, 10_000, 30_000];
-// Чего ждал запрос (мс): поиск ника у Mojang, ответы Hypixel, разбор профиля, анализ профиля. Остальное время ответа —
-// своя работа сервера (сборка ответа, сжатие) и отправка
-export const WAIT_KINDS = ['mojang', 'hypixel', 'parse', 'analyze'];
+// Чего ждал запрос (мс): поиск ника у Mojang, ответы Hypixel, разбор профиля, анализ профиля, ответ модели ИИ.
+// Остальное время ответа — своя работа сервера (сборка ответа, сжатие) и отправка.
+// Новые виды — только в конец: в часах на диске счётчики лежат массивом по этому порядку
+export const WAIT_KINDS = ['mojang', 'hypixel', 'parse', 'analyze', 'ai'];
 const noWaits = () => WAIT_KINDS.map(() => 0);
-/** { mojang, hypixel, parse, analyze } → массив по WAIT_KINDS, сумма не больше ms */
+/** { mojang, hypixel, parse, analyze, ai } → массив по WAIT_KINDS, сумма не больше ms */
 function waitsOf(w, ms) {
   const a = WAIT_KINDS.map(k => Math.max(0, Number(w?.[k]) || 0));
   const sum = a.reduce((x, y) => x + y, 0);
   return sum > ms && sum > 0 ? a.map(x => x * ms / sum) : a;
+}
+// Запрос, внутри которого идёт работа, видит свои счётчики ожидания: addWait('ai', мс) из любого места кода
+const waitStore = new AsyncLocalStorage();
+export function addWait(kind, ms) {
+  const t = waitStore.getStore();
+  if (t && ms > 0) t[kind] = (t[kind] || 0) + ms;
+}
+/** Выполнить fn и записать время ожидания kind в текущий запрос */
+export async function timedWait(kind, fn) {
+  const t0 = performance.now();
+  try { return await fn(); } finally { addWait(kind, performance.now() - t0); }
+}
+/**
+ * Клиент ИИ (как @anthropic-ai/sdk: messages.create / messages.stream, в том числе beta.messages), у которого время
+ * ответа модели идёт в «ИИ» текущего запроса. Для потока время — до конца потока.
+ */
+export function timedAi(client) {
+  if (!client) return client;
+  const wrap = o => new Proxy(o, {
+    get(t, k) {
+      const v = t[k];
+      if ((k === 'create' || k === 'stream') && typeof v === 'function') {
+        return (...a) => {
+          const t0 = performance.now();
+          const done = () => addWait('ai', performance.now() - t0);
+          let r;
+          try { r = v.apply(t, a); } catch (e) { done(); throw e; }
+          if (typeof r?.then === 'function' && typeof r?.on !== 'function') return r.finally(done);
+          if (typeof r?.on === 'function') { let d = false; const once = () => { if (!d) { d = true; done(); } }; for (const ev of ['end', 'error', 'abort']) r.on(ev, once); return r; }
+          done(); return r;
+        };
+      }
+      if ((k === 'messages' || k === 'beta') && v && typeof v === 'object') return wrap(v);
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+  return wrap(client);
 }
 const KEEP_HOURS = 7 * 24, MAX_ROUTES = 60, WINDOW = 15 * MIN, MAX_WINDOW = 50_000, KEEP_BUILDS = 20;
 
@@ -133,7 +172,7 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     SLOW_EDGES.forEach((e, i) => { if (ms > e) r.gt[i]++; });
     r.max = Math.max(r.max || 0, Math.round(ms));
     if (!Array.isArray(r.wt)) r.wt = noWaits();
-    wv.forEach((x, i) => { r.wt[i] += Math.round(x); });
+    wv.forEach((x, i) => { r.wt[i] = (r.wt[i] || 0) + Math.round(x); });
     if (status >= 500) r.e5++;
     win.push([now, ms, route, status >= 500 ? 1 : 0, wv]);
     while (win.length && (now - win[0][0] > WINDOW || win.length > MAX_WINDOW)) win.shift();
@@ -155,7 +194,9 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
       record(perfRoute(req, res.statusCode), ms, res.statusCode, req.sbTiming || null);
     };
     res.on('finish', fin); res.on('close', fin);
-    next();
+    // счётчики ожидания видны из любого места кода внутри запроса (addWait); тот же объект кладёт в req.sbTiming профиль
+    req.sbTiming ||= {};
+    waitStore.run(req.sbTiming, next);
   }
 
   /** Открыли чужой профиль: hit — данные уже были в памяти и ушли сразу, miss — ждали загрузку из Hypixel */
@@ -200,7 +241,7 @@ export function createPerf({ dataDir, clock = () => Date.now(), sample = () => n
     o.own = Math.max(0, 100 - WAIT_KINDS.reduce((a, k) => a + o[k], 0));
     return o;
   };
-  const WAIT_LABEL = { mojang: 'Mojang (поиск ника)', hypixel: 'Hypixel', parse: 'разбор профиля', analyze: 'анализ профиля', own: 'работа сервера и отправка' };
+  const WAIT_LABEL = { mojang: 'Mojang (поиск ника)', hypixel: 'Hypixel', parse: 'разбор профиля', analyze: 'анализ профиля', ai: 'ответ модели ИИ', own: 'работа сервера и отправка' };
   const waitsText = w => Object.entries(w).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${WAIT_LABEL[k]} ${v}%`).join(', ');
   const overText = over => SLOW_EDGES.map((e, i) => `${e / 1000} с — ${ru(over[i])}`).join(', ');
   const ru = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
