@@ -128,7 +128,7 @@ import { createMcp, internalSecret } from './mcp/index.js';
 import { createCatalogJob, mountCatalogRoutes } from './catalog.js';
 import { createImpactRunner } from './catalog-impact.js';
 import { createHypixelNewsJob, mountHypixelNewsRoutes } from './hypixel-news.js';
-import { createAiProvider } from './ai-provider.js';
+import { createAiProvider, mountAiProvider } from './ai-provider.js';
 import { getJson } from '@sky-guide/core/http.js';
 import { GUIDES as GUIDE_LIST } from '@sky-guide/core/guides/index.js';
 import { createKeyStore } from './v1/keys.js';
@@ -848,7 +848,8 @@ const hypixelNewsJob = createHypixelNewsJob({
   pages: () => [...GUIDE_LIST.map(g => ({ path: `guides/${g.id}`, title: `гайд ${g.title}` })),
     { path: 'wiki', title: 'вики предметов' }, { path: 'market', title: 'рынок: Bazaar и Auction House' }, { path: 'events', title: 'события и мэр' }, { path: 'money', title: 'способы заработка' }],
 });
-mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin, need, can: auth.can, decide: (rid, act) => catalogJob.decide(rid, act), provider: aiProvider });
+mountHypixelNewsRoutes(app, { express, job: hypixelNewsJob, requireAdmin: auth.requireAdmin, need, can: auth.can, decide: (rid, act) => catalogJob.decide(rid, act) });
+mountAiProvider(app, { express, provider: aiProvider, requireAdmin: auth.requireAdmin });
 // «Опрос»: каким быть советчику (server/survey). Ответы — data/survey.json; SURVEY_GOAL — сколько прошедших до пилота
 const surveySwitches = createSurveySwitches(config.dataDir);
 const surveyStore = createSurveyStore(config.dataDir), progressSurveyStore = createProgressSurveyStore(config.dataDir);

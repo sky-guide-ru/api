@@ -193,7 +193,7 @@ export function createHypixelNewsJob(o) {
   };
 }
 
-export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need = () => requireAdmin, can = () => true, decide = null, provider = null }) {
+export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need = () => requireAdmin, can = () => true, decide = null }) {
   const json = express.json({ limit: '64kb' });
   const wrap = fn => async (req, res) => {
     try { res.set('Cache-Control', 'no-store').json(await fn(req)); } catch (e) { res.status(e.status || 502).json({ error: String(e?.message || e) }); }
@@ -203,15 +203,6 @@ export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need =
   app.post('/api/admin/hypixel-news/check', need('hnews.check'), wrap(async () => { await job.check(); return job.status(); }));
   // Кто пишет пересказ: ключ сервера или Claude по расписанию (только владелец). До PUT /:id, иначе «ai» примется за id поста
   app.put('/api/admin/hypixel-news/ai', requireAdmin, json, wrap(req => ({ ai: job.setAi(req.body?.ai) })));
-  // Свой поставщик ИИ (API как у OpenAI): адрес, модель и ключ — только владелец; ключ наружу только замаскированным
-  if (provider) {
-    // Открыл страницу — свежая проверка, если прошлой больше 10 минут
-    app.get('/api/admin/hypixel-news/provider', requireAdmin, wrap(() => { const i = provider.info(); return i.set && !(Date.now() - (i.check?.at || 0) < 600_000) ? provider.check() : i; }));
-    // Сохранение сразу проверяет связь (GET /models, без траты баланса); «Проверить» — то же вручную
-    app.put('/api/admin/hypixel-news/provider', requireAdmin, json, wrap(async req => { provider.save(req.body || {}); return provider.check(); }));
-    app.post('/api/admin/hypixel-news/provider/check', requireAdmin, wrap(() => provider.check()));
-    app.delete('/api/admin/hypixel-news/provider', requireAdmin, wrap(() => provider.clear()));
-  }
   // Опубликованный пересказ уже на сайте: переписать его (руками или ИИ) может только тот, кто может публиковать
   const live = async req => {
     if (can(req, 'hnews.publish')) return;

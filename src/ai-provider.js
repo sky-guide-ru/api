@@ -1,4 +1,4 @@
-// Свой поставщик ИИ для пересказов «Новостей Hypixel» (страница владельца, без консоли и .env).
+// Свой поставщик ИИ для пересказов «Новостей Hypixel» (страница владельца «Ключ ИИ», без консоли и .env).
 // Поставщик с API, совместимым с OpenAI (POST <адрес>/chat/completions): адрес, модель и ключ хранятся
 // в data/ai-provider.json (права 600). Наружу ключ уходит только замаскированным.
 // client() отдаёт объект с тем же видом, что клиент @anthropic-ai/sdk ({ messages.create }): запрос пересказа
@@ -134,4 +134,17 @@ export function createAiProvider({ file = '', fetch = globalThis.fetch, clock = 
     clear() { cfg = null; client = null; check = null; lastCall = null; write(); return this.info(); },
     client: () => (cfg ? (client ||= track(chatClient(cfg, { fetch }))) : null),
   };
+}
+
+/** Страница «Ключ ИИ» (только владелец): свой поставщик, проверка связи. Открыл страницу — свежая проверка, если прошлой больше 10 минут */
+export function mountAiProvider(app, { express, provider, requireAdmin }) {
+  const json = express.json({ limit: '8kb' });
+  const wrap = fn => async (req, res) => {
+    try { res.set('Cache-Control', 'no-store').json(await fn(req)); } catch (e) { res.status(e.status || 502).json({ error: String(e?.message || e) }); }
+  };
+  app.get('/api/admin/ai-key', requireAdmin, wrap(() => { const i = provider.info(); return i.set && !(Date.now() - (i.check?.at || 0) < 600_000) ? provider.check() : i; }));
+  // Сохранение сразу проверяет связь (GET /models, без траты баланса)
+  app.put('/api/admin/ai-key', requireAdmin, json, wrap(async req => { provider.save(req.body || {}); return provider.check(); }));
+  app.post('/api/admin/ai-key/check', requireAdmin, wrap(() => provider.check()));
+  app.delete('/api/admin/ai-key', requireAdmin, wrap(() => provider.clear()));
 }
