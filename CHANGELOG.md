@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: тревога «Сайт отвечает медленно» (`monitor/perf.js`) считается по точному p95, а не по корзинам (раньше p95 2,5 с округлялся до «до 3 с» и будил при 0,3% долгих), по времени самого сайта без ожидания модели ИИ, и без первых 3 минут после запуска api. Эти минуты — отдельно: `window.startup` в `/api/status` (запросов, дольше 3 с, самый долгий). Порог прежний: у 5% запросов дольше 3 с, не меньше 300 запросов за 15 минут. / EN: slow-site alert uses the exact p95 (no bucket rounding), excludes AI-model wait and the first 3 minutes after start (reported separately as `window.startup`); threshold unchanged.
 - RU: Проверка списка моделей на api.anthropic.com передаёт заголовок `anthropic-version`. Запросы к другим поставщикам остались прежними.
 - EN: The model list check now sends `anthropic-version` to api.anthropic.com only.
 - RU: «Скорость за сутки»: ожидание ответа модели ИИ — отдельная часть времени `ai` рядом с Mojang, Hypixel, разбором и анализом (`WAIT_KINDS` в `monitor/perf.js`, добавлена в конец — прежние часы на диске читаются). Время `messages.create`/`stream` считает `timedAi` в советчике (`/api/live/ask`), в пересказах «Новостей Hypixel» и у своего поставщика ИИ. Пороги тревог не менялись: запросы к ИИ дольше 3 с попадают в тревогу, а в тексте тревоги видна доля «ответ модели ИИ». Нужен web с колонкой «ИИ».
