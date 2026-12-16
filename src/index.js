@@ -838,7 +838,7 @@ const hypixelNewsJob = createHypixelNewsJob({
   client: async () => {
     const key = (process.env.ANTHROPIC_API_KEY || '').trim();
     if (!key) return null;
-    return (hnClient ||= new (await import('@anthropic-ai/sdk')).default({ apiKey: key }));
+    return (hnClient ||= new (await import('@anthropic-ai/sdk')).default({ apiKey: key, maxRetries: 0 }));
   },
   // разделы сайта, на которые пересказ может ссылаться: гайды и общие страницы
   pages: () => [...GUIDE_LIST.map(g => ({ path: `guides/${g.id}`, title: `гайд ${g.title}` })),

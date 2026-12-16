@@ -21,7 +21,12 @@ export function mountNewsRoutes(app, { textRefs = null, skyblockNews = () => nul
   const top = newsView().entries[0] || null;
   const allRefs = cached(plainNews(NEWS.flatMap(e => [e.title, ...e.items]).join('\n')));
   const topRefs = cached(top ? plainNews([top.title, ...top.items].join('\n')) : '');
-  app.get('/api/news/latest', (req, res) => res.json({ latest: top?.id || null, ids: NEWS.map(e => e.id), top, refs: top ? topRefs() : null }));
+  app.get('/api/news/latest', (req, res) => {
+    const patches = hypixelNews() || [];
+    // Для уведомлений достаточно заголовка и первого пункта. Черновиков в published() нет.
+    const hypixel = patches.map(({ id, stage, title, top }) => ({ id, stage, title, summary: top[0] }));
+    res.json({ latest: top?.id || null, ids: NEWS.map(e => e.id), top, refs: top ? topRefs() : null, hypixel });
+  });
   // skyblock — патчноуты SkyBlock с форума Hypixel (запрос раз в 3 часа на весь сайт, core/live.js)
   // hypixel — «Новости Hypixel»: опубликованные пересказы постов на языке запроса (src/hypixel-news.js)
   app.get('/api/news', (req, res) => res.json({ ...newsView(), refs: allRefs(), skyblock: skyblockNews() || [], hypixel: hypixelNews() || [] }));
