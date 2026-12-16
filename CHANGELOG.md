@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- RU: Проверка списка моделей на api.anthropic.com передаёт заголовок `anthropic-version`. Запросы к другим поставщикам остались прежними.
+- EN: The model list check now sends `anthropic-version` to api.anthropic.com only.
 - RU: «Скорость за сутки»: ожидание ответа модели ИИ — отдельная часть времени `ai` рядом с Mojang, Hypixel, разбором и анализом (`WAIT_KINDS` в `monitor/perf.js`, добавлена в конец — прежние часы на диске читаются). Время `messages.create`/`stream` считает `timedAi` в советчике (`/api/live/ask`), в пересказах «Новостей Hypixel» и у своего поставщика ИИ. Пороги тревог не менялись: запросы к ИИ дольше 3 с попадают в тревогу, а в тексте тревоги видна доля «ответ модели ИИ». Нужен web с колонкой «ИИ».
 - EN: "Speed per day": time spent waiting for the AI model is a separate share (`ai`) next to Mojang/Hypixel/parse/analyze; alert thresholds unchanged, alert text shows the AI share.
 - RU: свой поставщик ИИ для пересказов «Новостей Hypixel» (`src/ai-provider.js`): любой API как у OpenAI (`<адрес>/chat/completions`), адрес, модель и ключ задаёт владелец на странице «Ключ ИИ» (`GET/PUT/DELETE /api/admin/ai-key`, `POST /api/admin/ai-key/check`), хранится в `data/ai-provider.json` (600), ключ наружу только маской. Пока задан — главнее `ANTHROPIC_API_KEY`. Проверка связи — `GET <адрес>/models` (баланс не тратит): ok / нет модели (с похожими) / ключ не принят / не отвечает; при сохранении, при заходе (если старше 10 мин) и кнопкой. Последний настоящий запрос (успех или ошибка) виден на странице.

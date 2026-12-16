@@ -100,3 +100,19 @@ test('последний настоящий запрос виден на стр�
   await writeDraft(p.client(), post, { pages: [] });
   assert.equal(p.info().lastCall.ok, true);
 });
+
+test('версия API при проверке списка моделей нужна только официальному Anthropic', async () => {
+  const { checkProvider } = await import('../src/ai-provider.js');
+  const model = 'claude-sonnet-5-5';
+  for (const host of ['api.anthropic.com', 'api.anthropic.com.example.org']) {
+    let headers;
+    const fetch = async (url, init) => {
+      headers = init.headers;
+      return Response.json({ data: [{ id: model }] });
+    };
+    const result = await checkProvider({ url: `https://${host}/v1`, model, key: 'test' }, { fetch });
+    assert.equal(result.state, 'ok');
+    assert.equal(headers.authorization, 'Bearer test');
+    assert.equal(headers['anthropic-version'], host === 'api.anthropic.com' ? '2023-06-01' : undefined);
+  }
+});
