@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: core 0.5.85 — «Состояние» без случайных скачков: цена вещи с одним завышенным лотом на аукционе срезается до обычной за неделю; не пришедшие страницы аукциона запрашиваются повторно. / EN: core 0.5.85 — networth no longer jumps when only one overpriced auction listing is left; missing auction pages are retried.
 - RU: несуществующий адрес сайта (удалённый предмет `/item/…`, опечатка) отвечает кодом 404, сайт при этом открывается как раньше; поисковик больше не записывает такие страницы как «ложную 404». / EN: unknown site URLs now return HTTP 404 (the app still opens), fixing “soft 404” reports.
 - RU: разовая чистка канала новостей Discord после сбоя (`src/discord-news-cleanup.js`): через 30 с после запуска удаляет сообщения бота за 15–18.12 с заголовком новости сайта, если это не первая её отправка или новость старше 14.12. Патчноуты и новые новости не трогает. Итог и отметка «уже сделано» — `data/discord-news-cleanup-1218.json`. / EN: one-off cleanup of repeated site news in the Discord channel (15–18 Dec).
 - RU: Discord-новости больше не повторяются по кругу: список отправленных новостей сайта не обрезается до 200 (новостей стало 202, самые старые «забывались» и уходили в канал по 5 штук каждые 15 минут). Новости старше 14 дней в канал не уходят никогда, только отмечаются. / EN: Discord news no longer re-posts old site news in a loop (sent-id list was capped at 200 while there are 202 entries); news older than 14 days is never posted.
