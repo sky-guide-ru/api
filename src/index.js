@@ -1326,6 +1326,8 @@ if (fs.existsSync(dist)) {
     try { page = seo.pageFor(bare === '/index.html' ? '/' : bare, en ? 'en' : 'ru'); } catch (e) { console.warn('[seo]', e.message); }
     const noindex = !page || page.noindex || 'player' in req.query || 'profile' in req.query;
     if (noindex) res.set('X-Robots-Tag', 'noindex, follow');
+    // Адреса нет на сайте (удалённый предмет, опечатка): сайт открываем, но с кодом 404 — не «ложная 404» в поисковике
+    if (!page && bare !== '/index.html' && seo.missing(bare)) res.status(404);
     res.set('Cache-Control', 'no-cache').type('html')
       .send(renderIndexHtml(path.join(dist, 'index.html'), process.env, { seo: noindex && !page ? null : page, noindex, origin: siteOrigin(req), jsonld: jsonldScript, lang: req.sbLang }));
   };
