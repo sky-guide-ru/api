@@ -215,7 +215,12 @@ export function mountHypixelNewsRoutes(app, { express, job, requireAdmin, need =
   app.get('/api/admin/hypixel-news/queue', requireAdmin, wrap(() => ({ ai: job.ai(), posts: job.queue() })));
   app.post('/api/admin/hypixel-news/:id/submit', requireAdmin, json, wrap(req => ({ post: job.adminPost(job.submit(req.params.id, req.body || {})) })));
   // «Принять/Отклонить» правку справочника из блока «Сверка Claude» поста — то же решение, что на странице «Справочник»
-  if (decide) app.post('/api/admin/hypixel-news/:id/review/:rid/:act', need('catalog.review'), wrap(req => ({ change: decide(req.params.rid, req.params.act) })));
+  // Отдаёт и пост целиком: страница владельца заменяет им карточку (без post падала на p.id)
+  if (decide) app.post('/api/admin/hypixel-news/:id/review/:rid/:act', need('catalog.review'), wrap(async req => {
+    const change = decide(req.params.rid, req.params.act);
+    const post = (await job.status()).posts.find(x => x.id === req.params.id) || null;
+    return { change, post };
+  }));
   for (const [act, status] of [['publish', 'published'], ['unpublish', 'draft'], ['skip', 'skipped']])
     app.post(`/api/admin/hypixel-news/:id/${act}`, need('hnews.publish'), wrap(req => ({ post: job.adminPost(job.setStatus(req.params.id, status)) })));
 }
