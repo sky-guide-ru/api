@@ -67,6 +67,7 @@ import { buildGuides, GROUPS as GUIDE_GROUPS } from '@sky-guide/core/guides/inde
 import { mountGuideRoutes, guideList, guideOne } from './mount/guides.js';
 import { createSeo, jsonldScript, originOf, pingIndexNow, INDEXNOW_KEY } from './seo/index.js';
 import { createDiscordNews } from './discord-news.js';
+import { cleanupNewsRepeats } from './discord-news-cleanup.js';
 import { mountDiscordLink, createLinkStore } from './discord-link.js';
 import { createDiscordBot } from './discord-bot/index.js';
 import { createDiscordEvents } from './discord-events.js';
@@ -1383,6 +1384,11 @@ async function main() {
   // Канал можно выбрать на странице в любой момент — опрашиваем всегда, без канала и webhook tick ничего не делает
   setTimeout(() => discordNews.tick(), 120_000).unref?.();
   setInterval(() => discordNews.tick(), 15 * 60_000).unref?.();
+  // Разово: убрать из канала новостей повторы старых новостей за 15–18.12 (сбой, api#262). Отметка — data/discord-news-cleanup-1218.json
+  setTimeout(() => cleanupNewsRepeats({
+    channel: botSettings.get('news').channel, webhook: process.env.DISCORD_NEWS_WEBHOOK, botToken: process.env.DISCORD_BOT_TOKEN,
+    file: path.join(config.dataDir, 'discord-news-cleanup-1218.json'),
+  }).catch(e => console.warn('[discord] чистка повторов:', e.message)), 30_000).unref?.();
   // Слэш-команды бота — в Discord, если их список изменился (нужен DISCORD_BOT_TOKEN)
   if (discordBot.enabled) setTimeout(() => discordBot.registerCommands().catch(e => console.warn('[discord-бот]', e.message)), 10_000).unref?.();
   // Сообщение с кнопкой «Верификация» в #verify: само ставится и держится последним (раз в 15 минут)
