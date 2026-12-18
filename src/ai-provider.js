@@ -25,7 +25,7 @@ export function toChatRequest(req, model) {
     model,
     messages: [...(system ? [{ role: 'system', content: system }] : []), ...msgs],
     max_completion_tokens: req.max_tokens,
-    ...(schema ? { response_format: { type: 'json_schema', json_schema: { name: 'draft', schema, strict: false } } } : {}),
+    ...(schema ? { response_format: { type: 'json_schema', json_schema: { name: 'draft', schema, strict: true } } } : {}),
   };
 }
 

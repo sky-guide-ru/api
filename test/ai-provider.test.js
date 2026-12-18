@@ -27,6 +27,8 @@ test('запрос пересказа переводится в chat/completions
   assert.match(req.messages[1].content, /Cretan Urn/);
   assert.equal(req.response_format.type, 'json_schema');
   assert.ok(req.response_format.json_schema.schema.properties.ru);
+  // поставщик отвечал 400 «strict должно быть true»: схема пересказа и так строгая (все поля required, без лишних)
+  assert.equal(req.response_format.json_schema.strict, true);
   assert.equal(req.max_completion_tokens, 8000);
 });
 
