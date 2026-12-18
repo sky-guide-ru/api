@@ -1,7 +1,7 @@
 // Новости сайта и патчноуты SkyBlock — в канал Discord: от имени бота в канал со страницы «Discord-бот»
 // или через webhook (DISCORD_NEWS_WEBHOOK в .env). Ни того ни другого — ничего не делает. Что уже отправлено, помним в data/discord-news.json, чтобы после
 // перезапуска не повторять. Первый запуск: в канал уходит только самая свежая новость сайта, старые
-// новости и уже вышедшие патчноуты просто запоминаются (без потока сообщений в канал).
+// новости и уже вышедшие патчноуты просто запоминаются (без потока сообщений в канал). Новости старше 14 дней не уходят никогда.
 import fs from 'node:fs';
 import { NEWS, KIND_RU } from '@sky-guide/core/news/entries.js';
 import { NEWS_LINK, plainNews } from '@sky-guide/core/news/links.js';
@@ -9,7 +9,8 @@ import { NEWS_LINK, plainNews } from '@sky-guide/core/news/links.js';
 const WEBHOOK = /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 const COLOR = { new: 0x62d14b, better: 0xffd25a, fix: 0xff9f5a }; // как метки новостей на сайте
 const PATCH_COLOR = 0xfacc15;
-const KEEP = 200; // сколько отправленных id хранить (новостей меньше, патчноуты старше 8 последних не вернутся)
+const KEEP = 200; // сколько ссылок патчноутов хранить (старше 8 последних они не вернутся)
+const MAX_AGE_DAYS = 14; // новость сайта старше — в канал не уходит никогда, только отмечается как «была»
 
 export const validWebhook = url => WEBHOOK.test(String(url || '').trim());
 
@@ -114,9 +115,16 @@ export function createDiscordNews(o = {}) {
     try {
       const s = store.load() || {};
       s.site ||= []; s.sb ||= [];
-      const save = () => { s.site = s.site.slice(-KEEP); s.sb = s.sb.slice(-KEEP); store.save(s); };
+      // id новостей сайта не обрезаем по числу: при обрезке старые «забывались» и уходили в канал по кругу
+      // (18.12: новостей стало больше 200). Убираем только id, которых уже нет в списке новостей.
+      const ids = new Set(news.map(e => e.id));
+      const save = () => { s.site = s.site.filter(id => ids.has(id)); s.sb = s.sb.slice(-KEEP); store.save(s); };
       // Первый запуск: старые новости — «уже были», в канал только самая свежая
       if (!s.siteSeeded) { s.site = news.slice(1).map(e => e.id); s.siteSeeded = true; save(); }
+      // Страховка от потока старья (потерянный файл, сбой): старые новости только запоминаем, не отправляем
+      const old = Date.now() - MAX_AGE_DAYS * 864e5;
+      const stale = news.filter(e => !s.site.includes(e.id) && !(Date.parse(e.date) >= old));
+      if (stale.length) { s.site.push(...stale.map(e => e.id)); save(); }
       const sb = patches();
       if (!s.sbSeeded && Array.isArray(sb) && sb.length) { s.sb = sb.map(n => n.link); s.sbSeeded = true; save(); }
 

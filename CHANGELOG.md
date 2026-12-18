@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: Discord-новости больше не повторяются по кругу: список отправленных новостей сайта не обрезается до 200 (новостей стало 202, самые старые «забывались» и уходили в канал по 5 штук каждые 15 минут). Новости старше 14 дней в канал не уходят никогда, только отмечаются. / EN: Discord news no longer re-posts old site news in a loop (sent-id list was capped at 200 while there are 202 entries); news older than 14 days is never posted.
 - RU: тревога «Сайт отвечает медленно» (`monitor/perf.js`) считается по точному p95, а не по корзинам (раньше p95 2,5 с округлялся до «до 3 с» и будил при 0,3% долгих), по времени самого сайта без ожидания модели ИИ, и без первых 3 минут после запуска api. Эти минуты — отдельно: `window.startup` в `/api/status` (запросов, дольше 3 с, самый долгий). Порог прежний: у 5% запросов дольше 3 с, не меньше 300 запросов за 15 минут. / EN: slow-site alert uses the exact p95 (no bucket rounding), excludes AI-model wait and the first 3 minutes after start (reported separately as `window.startup`); threshold unchanged.
 - RU: Проверка списка моделей на api.anthropic.com передаёт заголовок `anthropic-version`. Запросы к другим поставщикам остались прежними.
 - EN: The model list check now sends `anthropic-version` to api.anthropic.com only.

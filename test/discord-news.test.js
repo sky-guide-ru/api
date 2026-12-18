@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { createDiscordNews, siteNewsMessage, validWebhook, discordText } from '../src/discord-news.js';
 
 const HOOK = 'https://discord.com/api/webhooks/123456/abc_DEF-ghi';
-const N = id => ({ id, date: '2026-11-27', kind: 'new', title: `Заголовок ${id}`, items: [`Пункт про [план](roadmap#hidden) ${id}`] });
+const TODAY = new Date().toISOString().slice(0, 10);
+const N = (id, date = TODAY) => ({ id, date, kind: 'new', title: `Заголовок ${id}`, items: [`Пункт про [план](roadmap#hidden) ${id}`] });
 const memStore = () => { let s = null; return { load: () => (s ? JSON.parse(JSON.stringify(s)) : null), save: v => { s = JSON.parse(JSON.stringify(v)); }, peek: () => s }; };
 const fakeFetch = (status = 204) => { const calls = []; const f = async (url, o) => { calls.push({ url, body: JSON.parse(o.body) }); return { ok: status < 300, status, json: async () => ({ retry_after: 5 }) }; }; f.calls = calls; return f; };
 const quiet = { log() {}, warn() {} };
@@ -45,6 +46,24 @@ test('ошибка Discord: сообщение не помечается отп�
   assert.equal(await createDiscordNews({ webhook: HOOK, store, news: [N('a')], fetchFn: bad, log: quiet }).tick(), 0);
   const ok = fakeFetch();
   assert.equal(await createDiscordNews({ webhook: HOOK, store, news: [N('a')], fetchFn: ok, log: quiet }).tick(), 1);
+});
+
+test('больше 200 новостей: старые не забываются и не уходят по кругу', async () => {
+  const f = fakeFetch(), store = memStore();
+  const news = Array.from({ length: 250 }, (_, i) => N(`n${250 - i}`));
+  const make = () => createDiscordNews({ webhook: HOOK, store, news, fetchFn: f, log: quiet });
+  assert.equal(await make().tick(), 1); // первый запуск — только свежая
+  for (let i = 0; i < 5; i++) assert.equal(await make().tick(), 0);
+  assert.equal(store.peek().site.length, 250);
+});
+
+test('старые новости не уходят в канал, даже если файл с отметками потерялся', async () => {
+  const f = fakeFetch(), store = memStore();
+  store.save({ site: [], sb: [], siteSeeded: true });
+  const news = [N('fresh'), N('old1', '2026-01-01'), N('old2', '2025-12-31')];
+  assert.equal(await createDiscordNews({ webhook: HOOK, store, news, fetchFn: f, log: quiet }).tick(), 1);
+  assert.equal(f.calls[0].body.embeds[0].title, 'Заголовок fresh');
+  assert.deepEqual(store.peek().site.sort(), ['fresh', 'old1', 'old2']);
 });
 
 test('карточка: ссылки ведут на разделы сайта, английская — только при переводе, без упоминаний', () => {
