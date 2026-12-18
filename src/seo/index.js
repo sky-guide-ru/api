@@ -201,6 +201,17 @@ export function createSeo(deps) {
     };
   }
 
+  /**
+   * Такого адреса на сайте нет: ни раздела, ни гайда, ни предмета. Сервер отвечает кодом 404 (сайт при этом открывается),
+   * иначе поисковик видит «страницу не найдено» с кодом 200 и записывает её как «ложную ошибку 404».
+   * Пока база предметов не загрузилась (первые секунды после запуска), про /item/… ничего не утверждаем.
+   */
+  function missing(pathname) {
+    const p = pathname.replace(/\/+$/, '') || '/';
+    if (/^\/item\//.test(p) && deps.items && !deps.items.all().length) return false;
+    try { return !basePageFor(p, 'ru'); } catch { return false; }
+  }
+
   const pageUrls = () => [{ path: '/', freq: 'daily', pri: '1.0' }, ...SECTIONS.map(s => ({ path: s.path, freq: 'daily', pri: '0.8' })),
     ...guides().map(g => ({ path: `/guides/${g.id}`, freq: 'weekly', pri: '0.9' }))].map(u => ({ ...u, lastmod }));
   const itemUrls = () => indexable().list.map(it => ({ path: itemPath(it.id), freq: 'weekly', pri: '0.5' }));
@@ -267,7 +278,7 @@ export function createSeo(deps) {
     return parts.join('\n');
   }
 
-  return { pageFor, urls, pageUrls, sitemap, sitemapPart, llms, llmsFull, guides };
+  return { pageFor, missing, urls, pageUrls, sitemap, sitemapPart, llms, llmsFull, guides };
 }
 
 /** JSON-LD: относительные адреса → полные. */

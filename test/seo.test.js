@@ -202,3 +202,11 @@ test('llms.txt и llms-full.txt на английском: ссылки на /en
   assert.ok(!/[А-Яа-яЁё]/.test(en.replace('Русская версия', '')), 'в английском оглавлении нет русского текста');
   assert.ok(full.includes(`URL: ${O}/en/guides/fishing`) && full.length > 10_000);
 });
+
+test('несуществующий адрес — missing (сервер ответит 404); пока база предметов пуста, про /item/ не судим', () => {
+  for (const p of ['/', '/guides', '/guides/fishing', '/guides/fishing/', '/item/HYPERION', '/market']) assert.equal(seo.missing(p), false, p);
+  for (const p of ['/item/NO_SUCH_ITEM_EVER', '/guides/no-such-guide', '/whatever', '/mob/zombie']) assert.equal(seo.missing(p), true, p);
+  const empty = createSeo({ guides: () => [], groups: [], news: [], items: { all: () => [], get: () => null, lore: () => [] } });
+  assert.equal(empty.missing('/item/HYPERION'), false);
+  assert.equal(empty.missing('/whatever'), true);
+});
