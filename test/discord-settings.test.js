@@ -127,7 +127,7 @@ test('новости и события: канал со страницы — о�
   const calls = [];
   const fetchFn = async (url, o) => { calls.push({ url, method: o.method, auth: o.headers?.Authorization || null }); return { ok: true, status: 200, json: async () => ({ id: `m${calls.length}` }) }; };
   let ch = CH_OK, on = true;
-  const news = createDiscordNews({ webhook: 'https://discord.com/api/webhooks/1/abc', channel: () => ch, on: () => on, botToken: 'tok', news: [{ id: 'a', date: '2026-11-28', kind: 'new', title: 'T', items: ['x'] }], fetchFn, log: { log() {}, warn() {} } });
+  const news = createDiscordNews({ webhook: 'https://discord.com/api/webhooks/1/abc', channel: () => ch, on: () => on, botToken: 'tok', news: [{ id: 'a', date: new Date().toISOString().slice(0, 10), kind: 'new', title: 'T', items: ['x'] }], fetchFn, log: { log() {}, warn() {} } });
   assert.equal(await news.tick(), 1);
   assert.equal(calls[0].url, `https://discord.com/api/v10/channels/${CH_OK}/messages`);
   assert.equal(calls[0].auth, 'Bot tok');
