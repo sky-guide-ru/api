@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: core 0.5.86 — «Музей» засчитывает сданные сеты: части сетов больше не идут отдельными записями с 0 XP (Hypixel сменил вид данных музея 18.12). / EN: core 0.5.86 — Museum counts donated armor sets again; set pieces are no longer separate 0 XP entries (Hypixel changed museum data format on 18 Dec).
 - RU: core 0.5.85 — «Состояние» без случайных скачков: цена вещи с одним завышенным лотом на аукционе срезается до обычной за неделю; не пришедшие страницы аукциона запрашиваются повторно. / EN: core 0.5.85 — networth no longer jumps when only one overpriced auction listing is left; missing auction pages are retried.
 - RU: несуществующий адрес сайта (удалённый предмет `/item/…`, опечатка) отвечает кодом 404, сайт при этом открывается как раньше; поисковик больше не записывает такие страницы как «ложную 404». / EN: unknown site URLs now return HTTP 404 (the app still opens), fixing “soft 404” reports.
 - RU: разовая чистка канала новостей Discord после сбоя (`src/discord-news-cleanup.js`): через 30 с после запуска удаляет сообщения бота за 15–18.12 с заголовком новости сайта, если это не первая её отправка или новость старше 14.12. Патчноуты и новые новости не трогает. Итог и отметка «уже сделано» — `data/discord-news-cleanup-1218.json`. / EN: one-off cleanup of repeated site news in the Discord channel (15–18 Dec).
