@@ -174,7 +174,6 @@
 - `GET /api/market/flips/craft`
 - `GET /api/market/flips/forge`
 - `GET /api/market/flips/npc`
-- `GET /api/market/flips/snipes`
 - `GET /api/market/help`
 - `GET /api/market/item/:id`
 - `GET /api/market/loadout/:id`

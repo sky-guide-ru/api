@@ -49,7 +49,6 @@ export function mountPriceRoutes(app, { getMember = () => null, getView = null, 
     }));
   });
   r.get('/flips/forge', (req, res) => res.json(money.forgeFlips({ quickForge: num(req.query.quick, 0) })));
-  r.get('/flips/snipes', (req, res) => res.json(money.binSnipes({ maxPrice: num(req.query.max, Infinity), limit: Math.min(num(req.query.limit, 30), 200) })));
   // Без ?fortune — та же Farming Fortune, что в «Методах» (ползунок владельца или оценка по снаряжению профиля)
   r.get('/crops', async (req, res) => {
     // профиль нужен всегда: Fortune по культурам; ?fortune= — свой общий Fortune вместо расчёта по снаряжению

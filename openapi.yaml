@@ -708,19 +708,18 @@ paths:
       summary: Флипы
       description: |
         Выгодные перепродажи по текущим ценам: `bazaar` — заказ на покупку и продажу на Bazaar,
-        `craft` — купить ингредиенты и скрафтить, `forge` — Forge в Dwarven Mines, `npc` — купить на Bazaar и продать NPC,
-        `snipes` — лоты аукциона заметно дешевле обычной цены продажи.
+        `craft` — купить ингредиенты и скрафтить, `forge` — Forge в Dwarven Mines, `npc` — купить на Bazaar и продать NPC.
       parameters:
         - name: kind
           in: path
           required: true
-          schema: { type: string, enum: [bazaar, craft, forge, npc, snipes] }
+          schema: { type: string, enum: [bazaar, craft, forge, npc] }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 200, default: 40 }
         - name: max
           in: query
-          description: Только для bazaar и snipes — не дороже этой цены
+          description: Только для bazaar — не дороже этой цены
           schema: { type: number }
         - $ref: '#/components/parameters/Lang'
       responses:
@@ -732,7 +731,7 @@ paths:
                 type: object
                 required: [kind, items]
                 properties:
-                  kind: { type: string, enum: [bazaar, craft, forge, npc, snipes] }
+                  kind: { type: string, enum: [bazaar, craft, forge, npc] }
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/Flip' }

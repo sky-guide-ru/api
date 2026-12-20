@@ -10,7 +10,7 @@ import express from 'express';
 import { createRateLimiter } from '../lib/guard.js';
 
 export const V1_VERSION = '1.11.0';
-const FLIPS = ['bazaar', 'craft', 'forge', 'npc', 'snipes'];
+const FLIPS = ['bazaar', 'craft', 'forge', 'npc'];
 // Разделы игрока — те же расчёты, что страницы сайта
 export const SECTIONS = ['gear', 'progress', 'pets', 'map', 'collections', 'minions', 'museum', 'sacks', 'essence', 'my-items', 'bank', 'bits', 'maxwell', 'guides'];
 const RANGES = { '1d': 1, '7d': 7, '30d': 30, '365d': 365, all: 0 };

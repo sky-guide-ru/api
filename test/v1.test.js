@@ -212,8 +212,9 @@ test('открытые ручки отвечают без ключа по схе
   await get(base, '/v1/auctions', '/v1/auctions');
   await get(base, '/v1/market/candles/HYPERION?market=ah&tf=1h', '/v1/market/candles/{id}');
   await get(base, '/v1/market/candles/NOPE', '/v1/market/candles/{id}', { status: 404 });
-  for (const kind of ['bazaar', 'craft', 'forge', 'npc', 'snipes']) await get(base, `/v1/flips/${kind}?limit=3`, '/v1/flips/{kind}');
-  await get(base, '/v1/flips/snipes', '/v1/flips/{kind}');
+  for (const kind of ['bazaar', 'craft', 'forge', 'npc']) await get(base, `/v1/flips/${kind}?limit=3`, '/v1/flips/{kind}');
+  // снайп аукциона убран 20.12.2026 — такого вида флипов нет
+  await get(base, '/v1/flips/snipes', '/v1/flips/{kind}', { status: 404 });
   await get(base, '/v1/flips/nope', '/v1/flips/{kind}', { status: 404 });
   assert.deepEqual(d.calls.find(c => c[0] === 'flips')[2], { limit: 3, max: Infinity });
   await get(base, '/v1/refs/lexicon', '/v1/refs/lexicon');
