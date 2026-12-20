@@ -132,9 +132,7 @@ import { createHypixelNewsJob, mountHypixelNewsRoutes } from './hypixel-news.js'
 import { createAiProvider, mountAiProvider } from './ai-provider.js';
 import { getJson } from '@sky-guide/core/http.js';
 import { GUIDES as GUIDE_LIST } from '@sky-guide/core/guides/index.js';
-import { createKeyStore } from './v1/keys.js';
 import { missingAccessories, accessoriesView, networthView } from './v1/players.js';
-import { mountDocs } from './v1/docs.js';
 import { obtainGuide } from './routes/obtain.js';
 import { newsView } from '@sky-guide/core/news/index.js';
 import { plainNews } from '@sky-guide/core/news/links.js';
@@ -164,13 +162,7 @@ app.use(securityHeaders()); // нельзя встроить сайт в чуж�
 app.use(gzip()); // сжатие JSON/JS/CSS: профиль и сайт грузятся быстрее, особенно с телефона
 setTimeout(() => getTranslator(), 3000).unref(); // словарь английской версии собираем заранее, а не на первом запросе
 app.use(langMiddleware()); // английская версия (/en/): язык запроса и перевод ответов — server/i18n/lang.js
-// Ключи /v1 для своих бота и мода (data/api-keys.json): выдаёт и отзывает владелец на странице «Аккаунт»
-// Ключ API сверх лимита походов в Hypixel за сутки — данные игроков ему закрываются сами, владельцу тревога (почта/Discord)
-const apiKeys = createKeyStore({ dataDir: config.dataDir, onCut: (k, n) => {
-  console.warn(`[ключи API] ключу ${k.id} закрыты данные игроков: ${n} походов в Hypixel за сутки (лимит ${k.hypixelCap})`);
-  try { monitor.alert(`apikey-cut:${k.id}`, tx`Ключу API «${k.name}» закрыты данные игроков`, tx`За сутки ключ «${k.name}»${k.who ? tx` (${k.who})` : ''} заставил сайт сходить в Hypixel ${n} раз при лимите ${k.hypixelCap}. Данные игроков ему закрыты автоматически, общие данные работают. Открыть снова — /account → «Ключи API».`); } catch { /* монитор ещё не готов */ }
-} });
-const auth = createAuth(process.env, { dataDir: config.dataDir, apiKeys });
+const auth = createAuth(process.env, { dataDir: config.dataDir });
 // Поиск и нейросети: обычные адреса открытых разделов (/guides/fishing, /item/HYPERION) с готовым текстом (server/seo)
 // market — живые цены для гайда The Forge (выгодные рецепты), collections — пороги коллекций для «Requires: Mithril X»
 const guideDeps = { priceOf, priceInfo, itemName: id => itemName(id)?.replace(/§./g, ''), get constants() { return neu.constants; }, get items() { return neu.items; },
@@ -283,8 +275,7 @@ app.use(perf.track);
 const geo = createGeo({ dataDir: config.dataDir });
 geo.start();
 app.post('/api/t', express.text({ type: () => true, limit: '16kb' }), beaconHandler(monitor, { clientIp: req => auth.clientIp(req), isOwner: req => auth.isOwnerRequest(req), build: () => buildId(), country: ip => geo.country(ip) }));
-// Публичный API /v1 и страница Swagger (/api/docs) — до входа: им не нужны cookie сайта, данные игроков — только по ключу
-mountDocs(app);
+// /v1 — адреса страниц самого сайта (вики, выборы, ивенты, аккаунт) — до входа: им не нужны cookie сайта; данные игроков — только коннектору владельца
 const corePkg = (() => { try { return createRequire(import.meta.url)('@sky-guide/core/package.json'); } catch { return {}; } })();
 const playerView = want => (players.isOwner(want) ? Promise.resolve({ owner: true, want, ...state }) : players.get(want));
 const v1Step = s => ({ id: s.id, cat: s.cat, priority: s.priority, effort: s.effort || null, title: s.title, why: s.why || '', how: s.how || [],
@@ -323,16 +314,15 @@ const wealth = wealthViews({ prices, priceOf, itemName });
 const GUEST = { member: { guest: true, inv: {} }, analysis: {} };
 // /v1: куски разделов из разбора (как /api/part/:name), под понятными именами
 const V1_PARTS = { gear: 'gear', progress: 'extras', pets: 'petScore', map: 'map' };
-// Коннектор Claude (/mcp): вызывает те же ручки /v1 изнутри сервера одним из трёх секретов (новые на каждый запуск, нигде не хранятся):
-// admin — владелец (видит и скрытых по просьбе игроков, как на сайте), players — роль с правом «Claude: профили игроков», open — все остальные
+// Коннектор Claude (/mcp, только владелец сайта): вызывает те же ручки /v1 изнутри сервера своим секретом (новый на каждый запуск, нигде не хранится).
+// Других ключей у /v1 нет: данные Hypixel сайт сторонним не отдаёт (правила API Hypixel). open — для инструментов без данных игроков
 const MCP_KEYS = {
   admin: [internalSecret(), { id: 'mcp-admin', name: 'Claude (владелец)', perMin: 1000, players: true, admin: true }],
-  players: [internalSecret(), { id: 'mcp-players', name: 'Claude (профили игроков)', perMin: 1000, players: true }],
   open: [internalSecret(), { id: 'mcp-open', name: 'Claude', perMin: 1000, players: false }],
 };
-const v1Keys = { check: raw => { const k = Object.values(MCP_KEYS).find(([sec]) => sec === raw); return k ? { ok: true, key: k[1] } : apiKeys.check(raw); }, note: (id, e) => apiKeys.note(id, e), hypixel: id => apiKeys.hypixel(id) };
+const v1Keys = { check: raw => { const k = Object.values(MCP_KEYS).find(([sec]) => sec === raw); return k ? { ok: true, key: k[1] } : { ok: false, code: 'BAD_KEY' }; } };
 const mcp = createMcp({ clientIp: req => auth.clientIp(req),
-  dataDir: config.dataDir, identity: req => auth.identity(req), origin: siteOrigin, keys: apiKeys, rights: who => auth.claudeRights(who),
+  dataDir: config.dataDir, identity: req => auth.identity(req), origin: siteOrigin, rights: who => auth.claudeRights(who),
   version: () => corePkg.version || 'dev',
   tools: {
     site: () => publicConfig(process.env).siteUrl || 'https://sky-guide.ru',
@@ -361,7 +351,8 @@ const routeView = (v, q = {}) => (planCatalog(), { player: { name: v.player?.nam
       // «как выполнить» по шагам: тот же разбор, что у карточки предмета (NPC, остров, варп, координаты, цена), с требованиями этого игрока
       obtain: id => obtainGuide(id, { neu, prices, getCollections: () => moneyMod.craftCollections, member: v.member }) }) });
 app.use('/v1', createV1({
-  keys: v1Keys, clientIp: req => auth.clientIp(req), open: () => auth.publicView, openPerMin: Number(process.env.V1_PER_MIN) || 120,
+  // без ключа — только то, что берут страницы сайта (web/src: вики, выборы, ивенты майнинга); /v1/account/* смонтирован выше отдельно
+  keys: v1Keys, anonymous: ['/wiki', '/election', '/mining-events'], clientIp: req => auth.clientIp(req), open: () => auth.publicView, openPerMin: Number(process.env.V1_PER_MIN) || 120,
   catalog: {
     meta: () => catalogJob.meta(),
     item: id => { const c = catalogJob.get(); const card = catalogJob.item(id); return card ? { ...card, price: priceCard(card.id, c, { info: priceInfo }) } : null; },
@@ -904,7 +895,7 @@ app.get('/api/version', (req, res) => res.json({ build: buildId() }));
 // Лампочка нагрузки для игроков и подробная панель для владельца (#/status)
 app.get('/api/status', (req, res) => res.set('Cache-Control', 'no-store').json(status.publicStatus()));
 // «Сервер» по правам ролей: server.status — состояние сайта, server.hypixel — расход ключа Hypixel по дням,
-// server.visits — посещения, server.errors — ошибки. Почта, тревоги, ключи API и сам ключ Hypixel — только владельцу
+// server.visits — посещения, server.errors — ошибки. Почта, тревоги и сам ключ Hypixel — только владельцу
 const notOwner = req => !isOwnerReq(req);
 app.get('/api/admin/status', need('server.status', 'server.hypixel'), (req, res) => {
   const all = { ...status.adminStatus(), perf: perf.summary() };
@@ -919,13 +910,6 @@ app.get('/api/admin/status', need('server.status', 'server.hypixel'), (req, res)
     if (s.api?.key) { const { masked, source, setAt, ...key } = s.api.key; s.api = { ...s.api, key }; }
     if (s.profile) s.profile = { ...s.profile, error: null };
   }
-  // Расход по ключам API (те же счётчики, что на «Аккаунте») — только владельцу
-  if (!notOwner(req)) s.apiKeys = apiKeys.list().filter(k => !k.revokedAt || k.days.some(d => d.req)).map(k => ({
-    id: k.id, name: k.name, who: k.who, players: k.players, paused: k.paused, autoCut: k.autoCut, revokedAt: k.revokedAt,
-    perDay: k.perDay, hypixelCap: k.hypixelCap, lastUsedAt: k.lastUsedAt, today: k.today, days: k.days,
-    week: k.days.reduce((a, d) => ({ req: a.req + (d.req || 0), hypixel: a.hypixel + (d.hypixel || 0) }), { req: 0, hypixel: 0 }),
-    journal: apiKeys.journal(k.id).slice(0, 15),
-  }));
   res.set('Cache-Control', 'no-store').json(s);
 });
 // Посещения, ошибки, тревоги и почта — блоки на странице «Сервер»
@@ -1450,7 +1434,7 @@ async function main() {
   { const tryBlocked = () => resolveBoardBlocked().then(ok => { if (!ok) setTimeout(tryBlocked, 10 * 60_000).unref?.(); }); tryBlocked(); }
   // Вики: раз в сутки проверить, не правили ли страницы, по которым сверены гайды (один лёгкий запрос к API fandom)
   if (process.env.WIKI_WATCH !== '0') setTimeout(() => loop(refreshWiki, 24 * 3600_000, 'вики'), 2 * 60_000); // выборы: голоса меняются, мэр сменяется раз в ~5 суток
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { keyUsage.flush(); try { apiKeys.flush(); } catch { /* не записали счётчики ключей — не страшно */ } saveHistory(true); charts.closeSync(); board.flush(); monitor.flush(); perf.flush(); process.exit(0); });
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { keyUsage.flush(); saveHistory(true); charts.closeSync(); board.flush(); monitor.flush(); perf.flush(); process.exit(0); });
   monitor.start(); // тревоги раз в минуту и сводка на почту в 9 утра
   perf.start(); // снимок нагрузки раз в минуту и тревоги о серьёзных сбоях (скорость, память, CPU, диск, пауза ключа Hypixel)
   // Живое сообщение «состояние сайта» в Discord — правится раз в минуту

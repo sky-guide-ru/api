@@ -1,10 +1,10 @@
 // Вход Claude в коннектор Sky Guide (/mcp) — OAuth 2.1 по правилам MCP и claude.ai:
 //   /.well-known/oauth-protected-resource[/mcp] → где сервер входа; /.well-known/oauth-authorization-server → его адреса;
 //   POST /oauth/register — Claude сам регистрируется (Dynamic Client Registration, RFC 7591);
-//   GET /oauth/authorize — страница «Разрешить Claude читать Sky Guide?» (любой аккаунт сайта после входа: пароль или Discord);
+//   GET /oauth/authorize — страница «Разрешить Claude читать Sky Guide?» (только аккаунт владельца сайта после входа);
 //   POST /oauth/token — код (с PKCE S256) → токен на час + токен продления (меняется при каждом продлении).
-// Права подключения считаются на каждом запросе по аккаунту (rights): справочник, рынок, гайды — всем; профили игроков — владельцу и ролям
-// с правом «Claude: профили игроков» (правила Hypixel: данные их API — только своим инструментам, не сторонним разработчикам).
+// Права подключения считаются на каждом запросе по аккаунту (rights): коннектор только для владельца сайта, любой другой аккаунт
+// получает отказ ещё на странице согласия (правила Hypixel: данные их API — только своим инструментам, не сторонним разработчикам).
 // Хранятся только sha256 токенов (data/mcp-oauth.json). Список подключений и «Отозвать» — на /account.
 // Пускаем только адреса возврата Claude: https://claude.ai/api/mcp/auth_callback и локальный адрес Claude Code (http://localhost|127.0.0.1:<порт>/callback).
 import crypto from 'node:crypto';
@@ -57,13 +57,13 @@ export function createOAuth(o) {
   };
   // Снимок аккаунта для прав: ник и вид входа (пароль или Discord). Права — на каждом запросе: снял роль — доступ пропал сразу
   const snap = me => ({ name: me.name, publicAccount: !!me.publicAccount });
-  const rightsOf = by => (o.rights ? o.rights(by) : { admin: false, players: false });
+  const rightsOf = by => (o.rights ? o.rights(by) : null); // нет проверки прав — вход закрыт
   const codes = new Map();  // код → { clientId, redirectUri, challenge, resource, exp }
   const nonces = new Map(); // одноразовая отметка страницы согласия → { exp, owner }
 
   const resourceOf = req => `${o.origin(req)}/mcp`;
   function metaResource(req) {
-    return { resource: resourceOf(req), authorization_servers: [o.origin(req)], scopes_supported: [SCOPE], bearer_methods_supported: ['header'], resource_name: 'Sky Guide', resource_documentation: `${o.origin(req)}/api/docs/` };
+    return { resource: resourceOf(req), authorization_servers: [o.origin(req)], scopes_supported: [SCOPE], bearer_methods_supported: ['header'], resource_name: 'Sky Guide' };
   }
   function metaServer(req) {
     const b = o.origin(req);
@@ -130,7 +130,9 @@ export function createOAuth(o) {
     if (chk.error) return back(res, chk.ru, { error: chk.error, error_description: chk.desc, state: q.state, iss: o.origin(req) });
     const me = o.identity(req);
     if (!me || me.local) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
-    const players = !!rightsOf(snap(me))?.players;
+    const rights = rightsOf(snap(me));
+    if (!rights) return res.status(403).type('html').send(page('Доступ закрыт', '<h1>Коннектор закрыт</h1><p>Коннектор Sky Guide для Claude работает только у владельца сайта.</p>'));
+    const players = !!rights.players;
     const nonce = rnd(18);
     nonces.set(nonce, { exp: clock() + 15 * 60_000, by: me.name });
     for (const [k, v] of nonces) if (v.exp < clock()) nonces.delete(k);
@@ -152,6 +154,7 @@ export function createOAuth(o) {
     nonces.delete(String(b.nonce || ''));
     const me = o.identity(req);
     if (!n || n.exp < clock() || !me || me.local || me.name !== n.by) return res.status(403).type('html').send(page('Устарело', '<h1>Страница устарела</h1><p>Вернись в Claude и нажми «Подключить» ещё раз.</p>'));
+    if (!rightsOf(snap(me))) return res.status(403).type('html').send(page('Доступ закрыт', '<h1>Коннектор закрыт</h1><p>Коннектор Sky Guide для Claude работает только у владельца сайта.</p>'));
     const chk = checkAuthorize(b);
     if (chk.fatal) return res.status(400).type('html').send(page('Ошибка подключения', `<h1>Не получилось подключить</h1><p>${esc(chk.fatal)}</p>`));
     if (chk.error) return back(res, chk.ru, { error: chk.error, error_description: chk.desc, state: b.state, iss: o.origin(req) });

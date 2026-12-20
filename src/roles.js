@@ -54,11 +54,10 @@ export const SECTIONS = [
   ], owner: ['Откат чужих правок'] },
   { id: 'ai', title: 'ИИ', perms: [
     { id: 'advisor.use', title: 'Чат ИИ-советчика', desc: 'Свой лимит на день; игрокам из Discord не открывается' },
-    { id: 'claude.players', title: 'Профили игроков в Claude', desc: 'Через коннектор Sky Guide смотреть профили по нику' },
   ] },
 ];
 /** Целиком только у владельца: никакой ролью не выдать */
-export const OWNER_ONLY = ['Ключ Hypixel', 'Ключи API: выдача, лимиты, расход', 'Аккаунты, пароли и роли'];
+export const OWNER_ONLY = ['Ключ Hypixel', 'Коннектор Claude', 'Аккаунты, пароли и роли'];
 
 /** Хоть одно из них открывает страницу «Сервер» */
 export const SERVER_VIEW = ['server.status', 'server.visits', 'server.errors', 'server.hypixel'];
