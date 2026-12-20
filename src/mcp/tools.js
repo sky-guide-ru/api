@@ -12,7 +12,7 @@ const MODES = ['normal', 'ironman', 'stranded', 'bingo'];
 export const PLAYER_SECTIONS = ['profiles', 'summary', 'plan', 'route', 'money', 'gear', 'progress', 'pets', 'map', 'accessories', 'accessories/missing', 'accessories/mechanics',
   'networth', 'collections', 'minions', 'museum', 'sacks', 'essence', 'my-items', 'bank', 'bits', 'maxwell', 'guides', 'auctions'];
 const MARKET = { bazaar: '/v1/bazaar', auctions: '/v1/auctions', quotes: '/v1/quotes', trend: '/v1/market/trend/{id}', candles: '/v1/market/candles/{id}', movers: '/v1/market/movers',
-  crops: '/v1/market/crops', flips_bazaar: '/v1/flips/bazaar', flips_craft: '/v1/flips/craft', flips_forge: '/v1/flips/forge', flips_npc: '/v1/flips/npc', flips_snipes: '/v1/flips/snipes', greenhouse: '/v1/greenhouse' };
+  crops: '/v1/market/crops', flips_bazaar: '/v1/flips/bazaar', flips_craft: '/v1/flips/craft', flips_forge: '/v1/flips/forge', flips_npc: '/v1/flips/npc', greenhouse: '/v1/greenhouse' };
 const EVENTS = { election: '/v1/election', calendar: '/v1/calendar', mining_events: '/v1/mining-events', news: '/v1/news', leaderboard: '/v1/leaderboard', status: '/v1/status' };
 const WIKI = { item: '/v1/wiki/items/{id}', upgrades: '/v1/wiki/items/{id}/upgrades', obtain: '/v1/items/{id}/obtain', mob: '/v1/wiki/mobs/{id}', npc: '/v1/wiki/npcs/{id}',
   island: '/v1/wiki/islands/{id}', mobs: '/v1/wiki/mobs', npcs: '/v1/wiki/npcs', islands: '/v1/wiki/islands', section: '/v1/wiki/sections/{id}', home: '/v1/wiki' };
@@ -168,7 +168,7 @@ export function createTools(d) {
     },
     {
       name: 'market', title: 'Рынок: Bazaar, Auction House, флипы',
-      description: 'Живой рынок Hypixel SkyBlock по данным сайта: bazaar (поиск q или ids=A,B), auctions (BIN, медианы, продажи), quotes (ids — быстрые цены), trend/candles (id — история цены; candles: range 1d|7d|30d|365d|all), movers (period — кто вырос/упал), crops (fortune, bps — доход культур), flips_* (bazaar, craft, forge, npc, snipes; max, limit), greenhouse (мутации Greenhouse и прибыль).',
+      description: 'Живой рынок Hypixel SkyBlock по данным сайта: bazaar (поиск q или ids=A,B), auctions (BIN, медианы, продажи), quotes (ids — быстрые цены), trend/candles (id — история цены; candles: range 1d|7d|30d|365d|all), movers (period — кто вырос/упал), crops (fortune, bps — доход культур), flips_* (bazaar, craft, forge, npc; max, limit), greenhouse (мутации Greenhouse и прибыль).',
       inputSchema: { type: 'object', properties: { what: str('Что смотреть', { enum: Object.keys(MARKET) }), id: str('id предмета для trend/candles'), q: str('Поиск по названию для bazaar/auctions'), ids: str('Список id через запятую'), range: str('Период для candles'), period: str('Период для movers: 1d или 7d'),
         limit: { type: 'integer', minimum: 1, maximum: 200 }, max: { type: 'number', description: 'Предел цены для флипов' }, fortune: { type: 'number' }, bps: { type: 'number' }, sort: str('Сортировка для bazaar/auctions'), ...lang }, required: ['what'] },
       async run(a, c) {

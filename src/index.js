@@ -392,8 +392,7 @@ app.use('/v1', createV1({
     flips: (kind, q) => (kind === 'bazaar' ? bazaarFlips({ maxPrice: q.max, limit: q.limit })
       : kind === 'craft' ? craftFlips({ limit: q.limit })
         : kind === 'forge' ? moneyMod.forgeFlips({}).slice(0, q.limit)
-          : kind === 'snipes' ? moneyMod.binSnipes({ maxPrice: q.max, limit: q.limit })
-            : moneyMod.npcFlips({ mode: 'order' }).slice(0, q.limit)),
+          : moneyMod.npcFlips({ mode: 'order' }).slice(0, q.limit)),
   },
   lexicon: () => ({ v: neu.loadedAt || 0, ready: neu.items.size > 0, phrases: lexiconPhrases(neu.items, neu.constants), warps: warpTable(neu.constants) }),
   news: () => { const n = newsView(); return { latest: n.latest, entries: n.entries.map(e => ({ ...e, title: plainNews(e.title), items: e.items.map(plainNews) })) }; },
