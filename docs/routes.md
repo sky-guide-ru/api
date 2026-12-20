@@ -134,13 +134,6 @@
 - `PUT /api/admin/hypixel-news/ai`
 - `PUT /api/admin/surveys`
 
-## /api/docs
-
-- `GET /api/docs`
-- `GET /api/docs/:file`
-- `GET /api/docs/init.js`
-- `GET /api/docs/openapi.yaml`
-
 ## /api/greenhouse
 
 - `GET /api/greenhouse`
@@ -308,11 +301,6 @@
 - `GET /account-fonts/:file`
 - `GET /login`
 - `GET /logout`
-- `POST /account/api-keys`
-- `POST /account/api-keys/limit`
-- `POST /account/api-keys/pause`
-- `POST /account/api-keys/players`
-- `POST /account/api-keys/revoke`
 - `POST /account/claude/revoke`
 - `POST /account/logout-all`
 - `POST /account/password`
@@ -341,13 +329,11 @@
 - `GET /^\/google([0-9a-f]{8,32})\.html$/`
 - `GET /^\/sitemap-([a-z]+)\.xml$/`
 - `GET /^\/yandex_([0-9a-f]{8,32})\.html$/`
-- `GET /api-terms`
 - `GET /consent`
 - `GET /discord`
 - `GET /discord/callback`
 - `GET /discord/logo.png`
 - `GET /discord/start`
-- `GET /en/api-terms`
 - `GET /en/consent`
 - `GET /en/discord`
 - `GET /en/guides/accessories`

@@ -1,42 +1,25 @@
 openapi: 3.1.0
 info:
-  title: Sky Guide API
-  version: 1.10.0
-  summary: Предметы, рынок и расчёты по Hypixel SkyBlock на русском и английском
+  title: Sky Guide — адреса сайта (внутреннее описание)
+  version: 1.11.0
+  summary: Внутреннее описание адресов /v1 сайта sky-guide.ru для разработки самого сайта
   description: |
-    Открытый API сайта [sky-guide.ru](https://sky-guide.ru). Все ответы — расчёты и переводы Sky Guide,
-    а не пересказ ответа Hypixel.
+    Это не публичный API. Описание нужно разработчикам самого сайта: страницы sky-guide.ru берут по этим адресам
+    вики, выборы, ивенты майнинга и аккаунт. Ключей сторонним нет, документации для внешних разработчиков нет,
+    чужие сайты читать /v1 из браузера не могут (без CORS). Без ключа отвечают только адреса страниц сайта
+    (`/v1/wiki…`, `/v1/election`, `/v1/mining-events`, `/v1/account/…`); остальные — 404 без внутреннего ключа коннектора.
 
-    **Без ключа** открыты предметы и их картинки, поиск, Bazaar, аукцион, свечи, цены и тренды, флипы, календарь и мэр,
-    лидерборды, гайды, словарь терминов, новости и статус.
-    Лимит — 120 запросов в минуту с одного адреса.
-
-    **Данные игроков** (`/v1/players/...` и `/v1/compare`) — только собственным клиентам Sky Guide (бот и мод самого
-    сайта): ключ в заголовке `X-API-Key` с отметкой «данные игроков», её ставит только владелец сайта. Сторонним
-    разработчикам такие ключи не выдаются: правила API Hypixel запрещают передавать данные их API другим.
-    Ключ без отметки получает на этих ручках 403 `NO_SCOPE`. Ключи получают только официальные продукты и
-    сервисы Sky Guide, в том числе от доверенных разработчиков с одобрения сайта; у каждого свой лимит, ключ можно отозвать.
-
-    **Условия** ([API и правила](https://sky-guide.ru/api-terms), [API terms](https://sky-guide.ru/en/api-terms)):
-    рядом с данными — видимая подпись «Данные: Sky Guide» со ссылкой на https://sky-guide.ru; нельзя перепродавать
-    данные и доступ; платные функции на основе API — только с разрешения владельца; за нарушения доступ может быть ограничен.
-    Каждый ответ несёт заголовки `X-Attribution` и `Link: </api-terms>; rel="terms-of-service"`.
+    **Данные игроков** (`/v1/players/...` и `/v1/compare`) отдаются только коннектору Claude владельца сайта —
+    внутренним ключом изнутри сервера. Правила API Hypixel запрещают передавать данные их API сторонним разработчикам.
 
     **Язык.** По умолчанию русский; английский — `?lang=en` или заголовок `X-Lang: en`.
     Игровые названия (предметы, скиллы, острова) в обоих языках английские, как в игре.
 
     **Ошибки** приходят в одном виде: `{ "error": "текст", "code": "КОД" }`.
-    Ломающие изменения — только в `/v2`; `/v1` после этого живёт с пометкой deprecated.
-  termsOfService: https://sky-guide.ru/api-terms
   license:
     name: AGPL-3.0-only
     url: https://www.gnu.org/licenses/agpl-3.0.html
-  contact:
-    name: Sky Guide
-    url: https://github.com/sky-guide-ru/api
 servers:
-  - url: https://sky-guide.ru
-    description: sky-guide.ru
   - url: /
     description: этот сервер
 tags:
@@ -45,7 +28,7 @@ tags:
   - name: Рынок
   - name: Справка
   - name: Игроки
-    description: Только собственным клиентам Sky Guide — ключ `X-API-Key` с отметкой «данные игроков».
+    description: Только коннектору Claude владельца сайта (внутренний ключ изнутри сервера).
 
 paths:
   /v1/account/discord/start:
@@ -1010,7 +993,7 @@ paths:
       tags: [Предметы]
       operationId: getItemImage
       summary: Картинка предмета
-      description: Иконка предмета в PNG (как на сайте), для карточек бота и мода.
+      description: Иконка предмета в PNG (как на сайте).
       parameters:
         - $ref: '#/components/parameters/ItemId'
       responses:
@@ -1808,7 +1791,7 @@ components:
       type: apiKey
       in: header
       name: X-API-Key
-      description: Ключ вида `sg_xxxxxxxxxx_…` — только для официальных продуктов и сервисов Sky Guide. Данные игроков — только ключам с отметкой «данные игроков» (собственные клиенты Sky Guide).
+      description: Внутренний ключ коннектора Claude владельца сайта (новый при каждом запуске сервера, наружу не выдаётся).
 
   headers:
     RateLimit:
@@ -1880,10 +1863,10 @@ components:
       description: Не найдено (предмет, игрок, профиль), игрок попросил не показывать профиль (HIDDEN) или у профиля нет этих данных (NO_DATA)
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     NoKey:
-      description: Нужен ключ API
+      description: Нужен внутренний ключ (данные игроков — только коннектору владельца)
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     BadKey:
-      description: Неверный или отозванный ключ (BAD_KEY, REVOKED) или ключ без доступа к данным игроков (NO_SCOPE)
+      description: Неверный ключ (BAD_KEY) или ключ без доступа к данным игроков (NO_SCOPE)
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     Rate:
       description: Превышен лимит запросов; Retry-After — через сколько секунд можно снова

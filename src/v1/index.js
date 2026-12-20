@@ -1,16 +1,15 @@
-// Публичный API /v1: описание — openapi.yaml в корне репо (сначала описание, потом код), страница Swagger — /api/docs.
-//
-// Открыто всем (без ключа): предметы и картинки, поиск, Bazaar, аукцион, свечи, цены, тренды, флипы, календарь, лидерборды,
-// гайды, словарь терминов, новости, статус. Данные игроков (разборы и разделы сайта) — только по ключу X-API-Key
-// с отметкой players: это собственные клиенты Sky Guide (свой бот, свой мод), так требуют правила Hypixel.
-// Условия использования — страница /api-terms (подпись «Данные: Sky Guide», без перепродажи).
-// Все ответы — наши расчёты и переводы, а не пересказ ответа Hypixel. Язык: ?lang=en или заголовок X-Lang: en.
+// /v1 — адреса страниц самого сайта (вики, выборы, ивенты майнинга, аккаунт) и коннектора Claude владельца.
+// Это НЕ публичный API: ключей сторонним нет, документации для разработчиков нет, чужим сайтам браузер читать /v1 не даёт (без CORS).
+// Правила API Hypixel (developer.hypixel.net/policies) запрещают отдавать их данные сторонним разработчикам.
+// Описание адресов (внутреннее) — openapi.yaml в корне репо. Открытые ручки — то, что и так видно на страницах сайта.
+// Данные игроков (разборы и разделы сайта) — только внутреннему ключу коннектора Claude владельца (src/index.js, MCP_KEYS),
+// он передаётся изнутри сервера заголовком X-API-Key. Язык: ?lang=en или заголовок X-Lang: en.
 //
 // Старые адреса /api/* сайт использует как раньше: /v1 только добавляется.
 import express from 'express';
 import { createRateLimiter } from '../lib/guard.js';
 
-export const V1_VERSION = '1.10.0';
+export const V1_VERSION = '1.11.0';
 const FLIPS = ['bazaar', 'craft', 'forge', 'npc', 'snipes'];
 // Разделы игрока — те же расчёты, что страницы сайта
 export const SECTIONS = ['gear', 'progress', 'pets', 'map', 'collections', 'minions', 'museum', 'sacks', 'essence', 'my-items', 'bank', 'bits', 'maxwell', 'guides'];
@@ -34,7 +33,8 @@ const PLAYER_ERRORS = {
 
 /**
  * @param {object} d зависимости (всё — функции, вызываются на запросе):
- *   keys — хранилище ключей (createKeyStore); clientIp(req); open() — открыты ли ручки без ключа (PUBLIC_VIEW);
+ *   keys — { check(raw) → { ok, key } } внутренние ключи коннектора Claude владельца; anonymous — начала путей, открытых без ключа
+ *   (страницы сайта; не задано — все открытые ручки); clientIp(req); open() — открыты ли ручки без ключа (PUBLIC_VIEW);
  *   openPerMin — лимит без ключа с одного адреса;
  *   items: { card(id, { lvl }), obtain(id), search(q, limit) }; market: { bazaar(q), auctions(q), candles(id, o), flips(kind, q) };
  *   wiki: { item(id), upgrades(id), home(), section(id), mobs(), mob(id), npcs(), npc(id), islands(), island(id), map(id), route(id, { from, to }) } — вики (core/wiki) или null;
@@ -51,14 +51,9 @@ export function createV1(d) {
   const openLimit = createRateLimiter({ max: d.openPerMin || 120 });
   const keyHits = new Map(); // id ключа → { n, until }: у каждого ключа свой лимит в минуту
 
-  // CORS: ключ передаётся заголовком, cookie не нужны — читать /v1 можно с любого сайта
+  // Без CORS: /v1 читают только страницы самого сайта (тот же адрес) и коннектор изнутри сервера
   r.use((req, res, next) => {
-    // Условия API (/api-terms): рядом с данными — видимая подпись «Данные: Sky Guide» со ссылкой на sky-guide.ru
-    res.set('X-Attribution', 'Data: Sky Guide (https://sky-guide.ru)');
-    res.set('Link', '</api-terms>; rel="terms-of-service"');
-    res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'X-API-Key, X-Lang, Content-Type', 'Access-Control-Expose-Headers': 'X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Attribution, Link', 'Access-Control-Max-Age': '86400' });
     res.vary('X-Lang');
-    if (req.method === 'OPTIONS') return res.status(204).end();
     if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, 'METHOD', 'В /v1 только чтение (GET)');
     next();
   });
@@ -68,19 +63,20 @@ export function createV1(d) {
     const raw = req.get('X-API-Key');
     if (raw == null || raw === '') { req.v1Key = null; return next(); }
     const c = d.keys.check(raw);
-    if (!c.ok) return fail(res, 403, c.code, c.code === 'REVOKED' ? 'Ключ отозван' : c.code === 'PAUSED' ? 'Ключ на паузе: владелец сайта временно его отключил' : 'Неверный ключ API');
+    if (!c.ok) return fail(res, 403, c.code || 'BAD_KEY', 'Неверный ключ');
     req.v1Key = c.key;
-    // Журнал ключа на /account: что спрашивали и чем ответили (без адреса клиента)
-    if (d.keys.note) { const t0 = Date.now(); res.on('finish', () => d.keys.note(c.key.id, { path: req.baseUrl + req.path, status: res.statusCode, ms: Date.now() - t0 })); }
     next();
   });
+
+  // Без ключа — только адреса, которые берут страницы самого сайта (d.anonymous: начала путей). Остальное отвечает 404, как будто адреса нет:
+  // рынок, флипы, лидерборды и прочие данные сайт показывает через /api/*, отдельной выдачи наружу нет
+  const anonOk = p => !d.anonymous || d.anonymous.some(a => p === a || p.startsWith(`${a}/`));
+  r.use((req, res, next) => (req.v1Key || anonOk(req.path) ? next() : fail(res, 404, 'NOT_FOUND', 'Нет такого адреса в /v1')));
 
   // Лимиты: с ключом — лимит ключа в минуту, без ключа — общий лимит с одного адреса
   r.use((req, res, next) => {
     let max, wait, left;
     if (req.v1Key) {
-      // Лимит на сутки (если задан): сутки по UTC
-      if (req.v1Key.perDay != null && req.v1Key.todayReq > req.v1Key.perDay) return res.set('Retry-After', String(Math.ceil((86400_000 - (Date.now() % 86400_000)) / 1000))).status(429).json({ error: `Лимит ключа на сутки (${req.v1Key.perDay}) исчерпан`, code: 'DAILY' });
       max = req.v1Key.perMin;
       const now = Date.now();
       let e = keyHits.get(req.v1Key.id);
@@ -98,12 +94,12 @@ export function createV1(d) {
     next();
   });
 
-  const open = (req, res, next) => (d.open() || req.v1Key ? next() : fail(res, 401, 'NO_KEY', 'Нужен ключ API (заголовок X-API-Key)'));
-  // Данные игроков — только собственным клиентам Sky Guide (ключ с отметкой players): правила Hypixel
+  const open = (req, res, next) => (d.open() || req.v1Key ? next() : fail(res, 401, 'NO_KEY', 'Сайт закрыт для просмотра без входа'));
+  // Данные игроков — только коннектору Claude владельца сайта (внутренний ключ с отметкой players): правила Hypixel
   // запрещают отдавать данные их API сторонним разработчикам
-  const needKey = (req, res, next) => (!req.v1Key ? fail(res, 401, 'NO_KEY', 'Данные игроков — только по ключу API (заголовок X-API-Key)')
+  const needKey = (req, res, next) => (!req.v1Key ? fail(res, 401, 'NO_KEY', 'Данные игроков здесь не выдаются: смотри профиль на сайте')
     : req.v1Key.players ? next()
-      : fail(res, 403, 'NO_SCOPE', 'Этот ключ не открывает данные игроков: они доступны только собственным клиентам Sky Guide. Открытые ручки работают'));
+      : fail(res, 403, 'NO_SCOPE', 'Данные игроков здесь не выдаются: смотри профиль на сайте'));
   const wrap = fn => async (req, res) => {
     try { await fn(req, res); } catch (e) {
       const [status, code] = PLAYER_ERRORS[e?.code] || [500, 'INTERNAL'];
@@ -271,10 +267,7 @@ export function createV1(d) {
     if (d.players.hidden(name) && !req.v1Key?.admin) { fail(res, 404, 'HIDDEN', 'Игрок попросил не показывать его профиль'); return null; }
     const raw = req.params.profile == null ? '' : String(req.params.profile);
     const profile = raw === 'selected' ? '' : raw.slice(0, 40);
-    const t0 = Date.now();
     const v = await d.players.view({ player: name, profile });
-    // профиль собран заново ради этого запроса — сайт сходил в Hypixel: считаем на ключ (защита общего ключа Hypixel)
-    if (req.v1Key && d.keys.hypixel && v?.updatedAt >= t0) d.keys.hypixel(req.v1Key.id);
     if (!v.member && exact) {
       if (v.error) fail(res, 503, 'HYPIXEL_UNAVAILABLE', 'Hypixel не ответил, профиль пока не загружен. Повтори через минуту', { retryAfter: 60 });
       else fail(res, 503, 'LOADING', 'Профиль ещё загружается, повтори через минуту', { retryAfter: 30 });
@@ -372,9 +365,7 @@ export function createV1(d) {
       if (!NICK.test(player)) return err('BAD_NAME', 'Ник Minecraft: латиница, цифры и _, до 16 символов');
       if (d.players.hidden(player) && !req.v1Key?.admin) return err('HIDDEN', 'Игрок попросил не показывать его профиль');
       try {
-        const t0 = Date.now();
         const v = await d.players.view(query);
-        if (req.v1Key && d.keys.hypixel && v?.updatedAt >= t0) d.keys.hypixel(req.v1Key.id);
         if (!v.member) return v.error ? err('HYPIXEL_UNAVAILABLE', 'Hypixel не ответил, повтори через минуту') : err('LOADING', 'Профиль ещё загружается, повтори через минуту');
         if (query.profile && v.missingProfile) return err('NO_PROFILE', `У игрока нет профиля «${query.profile}»`);
         return d.summary(v);
@@ -387,6 +378,6 @@ export function createV1(d) {
     cache(res, 0); res.json({ players, at: Date.now() });
   }));
 
-  r.use((req, res) => fail(res, 404, 'NOT_FOUND', 'Нет такого адреса в /v1 — список на /api/docs'));
+  r.use((req, res) => fail(res, 404, 'NOT_FOUND', 'Нет такого адреса в /v1'));
   return r;
 }

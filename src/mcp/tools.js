@@ -36,7 +36,7 @@ export function siteLink(site, id) {
 
 /**
  * @param {{ site: () => string, catalog: () => object|null, meta: () => object|null, price?: (id) => object|null,
- *   v1: (path: string, query?: object, o?: { lang?: string, access: 'admin'|'players'|'open' }) => Promise<{ status: number, body: any }> }} d
+ *   v1: (path: string, query?: object, o?: { lang?: string, access: 'admin'|'open' }) => Promise<{ status: number, body: any }> }} d
  * Права вызова (caller): admin — владелец, players — профили игроков; ручки /v1 сами проверяют их по ключу доступа.
  */
 export function createTools(d) {
@@ -59,7 +59,7 @@ export function createTools(d) {
     const p = d.price?.(id);
     return p ? `\nЖивая цена (priceCard): ${JSON.stringify(p).slice(0, 1500)}` : '';
   };
-  const access = c => (c?.admin ? 'admin' : c?.players ? 'players' : 'open');
+  const access = c => (c?.admin ? 'admin' : 'open');
   async function v1(path, query, args, { label, caller } = {}) {
     const { status, body } = await d.v1(path, query, { lang: args?.lang, access: access(caller) });
     if (status >= 400) {
@@ -198,7 +198,7 @@ export function createTools(d) {
       inputSchema: { type: 'object', properties: { name: str('Ник Minecraft'), profile: str('Профиль (название, например Apple). Пусто — выбранный в игре'), section: str('Раздел (по умолчанию summary)', { enum: PLAYER_SECTIONS }),
         cat: str('Для plan: категория шагов'), focus: str('Для route: направление (combat, mining, farming…)'), style: str('Для route: auto, buy или farm'), max: { type: 'integer', minimum: 1, maximum: 12 }, limit: { type: 'integer', minimum: 1, maximum: 200 }, ...lang }, required: ['name'] },
       async run(a, c) {
-        if (!c?.players) return 'Профили игроков через коннектор открыты только владельцу сайта и тем, кому он выдал право «Claude: профили игроков». Справочник, рынок и гайды работают.';
+        if (!c?.players) return 'Профили игроков через коннектор открыты только владельцу сайта. Справочник, рынок и гайды работают.';
         const name = String(a.name || '').trim();
         if (!NICK.test(name)) return 'Ник Minecraft: латиница, цифры и _, до 16 символов';
         const section = a.section || 'summary';
@@ -211,8 +211,8 @@ export function createTools(d) {
       },
     },
     {
-      name: 'api_get', title: 'Любой адрес API /v1 (чтение)',
-      description: 'Запасной инструмент: GET к любой ручке открытого API Sky Guide /v1 (описание: /api/docs), если для неё нет отдельного инструмента. path начинается с /v1/, параметры — в query.',
+      name: 'api_get', title: 'Любой адрес /v1 сайта (чтение)',
+      description: 'Запасной инструмент: GET к любой ручке /v1 сайта Sky Guide (описание адресов — openapi.yaml в репо api), если для неё нет отдельного инструмента. path начинается с /v1/, параметры — в query.',
       inputSchema: { type: 'object', properties: { path: str('Например /v1/items/HYPERION или /v1/players/Steve/profiles/selected/pets'), query: { type: 'object', description: 'Параметры строки запроса', additionalProperties: { type: ['string', 'number', 'boolean'] } }, ...lang }, required: ['path'] },
       async run(a, c) {
         const p = String(a.path || '');
