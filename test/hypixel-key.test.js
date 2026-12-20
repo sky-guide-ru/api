@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHypixelKey, mask, DEV_TTL } from '../src/hypixel-key.js';
+import { createHypixelKey, mask, DEV_TTL, createAutoPoll } from '../src/hypixel-key.js';
 
 const OLD = '11111111-2222-3333-4444-555555555555';
 const NEW = 'abcdef01-2222-3333-4444-0123456789ab';
@@ -78,4 +78,19 @@ test('после сохранения владелец вписал в .env др
   const t = make({ file, envKey: other });
   assert.equal(t.config.apiKey, other);
   assert.equal(t.k.info().source, 'env');
+});
+
+test('автоопрос профилей: по умолчанию выключен, переключатель сохраняется и переживает перезапуск', () => {
+  const file = tmp().replace('hypixel-key.json', 'hypixel-poll.json');
+  const seen = [];
+  const a = createAutoPoll({ file, apply: on => seen.push(on), clock: () => T0 });
+  assert.deepEqual(a.info(), { on: false, at: null });
+  assert.deepEqual(seen, [false], 'при запуске в core уходит «выключен»');
+  assert.deepEqual(a.set(true), { ok: true, info: { on: true, at: T0 } });
+  assert.deepEqual(seen, [false, true]);
+  const b = createAutoPoll({ file, apply: on => seen.push(on) }); // «после перезапуска»
+  assert.equal(b.info().on, true);
+  assert.equal(seen.at(-1), true);
+  fs.writeFileSync(file, '{битый');
+  assert.equal(createAutoPoll({ file }).info().on, false, 'битый файл — выключен');
 });
