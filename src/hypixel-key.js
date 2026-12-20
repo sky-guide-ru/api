@@ -83,4 +83,38 @@ export function mountHypixelKey(app, o) {
     if (!r.ok) return res.status(400).set('Cache-Control', 'no-store').json({ error: r.error });
     return send(res, { done: r.limited ? 'Ключ сохранён. Hypixel принял его, но сейчас ограничил частоту: профили обновятся через несколько минут' : 'Ключ проверен и сохранён, сайт уже работает с ним' });
   });
+  if (o.poll) {
+    const sendPoll = (res, extra = {}) => res.set('Cache-Control', 'no-store').json({ ...o.poll.info(), ...extra });
+    app.get('/api/admin/hypixel-poll', o.requireAdmin, (req, res) => sendPoll(res));
+    app.put('/api/admin/hypixel-poll', o.requireAdmin, json, (req, res) => {
+      if (typeof req.body?.on !== 'boolean') return res.status(400).set('Cache-Control', 'no-store').json({ error: 'Нужно on: true или false' });
+      const r = o.poll.set(req.body.on);
+      if (!r.ok) return res.status(500).set('Cache-Control', 'no-store').json({ error: r.error });
+      return sendPoll(res);
+    });
+  }
+}
+
+/**
+ * Автоопрос профилей Hypixel — переключатель на странице «Ключ Hypixel», data/hypixel-poll.json. По умолчанию выключен:
+ * правила Hypixel (developer.hypixel.net/policies) запрещают постоянно опрашивать данные игроков. Выключен — профили
+ * обновляются только кнопкой «Обновить» или при первом открытии профиля, которого ещё нет. apply(on) — core setAutoPoll.
+ */
+export function createAutoPoll({ file = '', apply = () => {}, clock = () => Date.now() } = {}) {
+  let cur = { on: false, at: null };
+  try { const j = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : null; if (j && typeof j.on === 'boolean') cur = { on: j.on, at: j.at || null }; } catch { /* файла нет — выключен */ }
+  apply(cur.on);
+  return {
+    info: () => ({ ...cur }),
+    set(on) {
+      const next = { on: !!on, at: clock() };
+      if (file) {
+        try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(next)); }
+        catch (e) { return { ok: false, error: `Не сохранилось на диск: ${e.message}` }; }
+      }
+      cur = next;
+      apply(cur.on);
+      return { ok: true, info: { ...cur } };
+    },
+  };
 }
