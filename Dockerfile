@@ -12,7 +12,6 @@ WORKDIR /app
 COPY package.json ./
 COPY --from=deps /app/node_modules ./node_modules
 COPY src ./src
-COPY openapi.yaml ./
 RUN mkdir -p data packs db/icons web && chown node:node data
 USER node
 EXPOSE 3000

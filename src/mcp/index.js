@@ -1,7 +1,7 @@
 // Коннектор Sky Guide для Claude: MCP-сервер на /mcp (Streamable HTTP без сессий, только JSON-ответы, только чтение).
 // Подключается в claude.ai: Customize → Connectors → Add custom connector → https://sky-guide.ru/mcp.
-// Вход — OAuth (./oauth.js): любой аккаунт сайта. Запасной вход — ключ /v1 в заголовке X-API-Key (для «Request headers» в claude.ai).
-// Справочник, вики, гайды, рынок, события — всем; профили игроков — владельцу, ролям с правом claude.players и ключам с отметкой players.
+// Вход — OAuth (./oauth.js), только аккаунт владельца сайта: правила Hypixel запрещают отдавать данные их API сторонним,
+// поэтому ни ключей, ни входа для других аккаунтов нет.
 // Инструменты — ./tools.js: справочник (core/catalog/fact.js) и ручки /v1. Своих данных здесь нет.
 import crypto from 'node:crypto';
 import express from 'express';
@@ -16,7 +16,7 @@ search → fact (карточка) → requirements (цепочка до дна)
 const rpcError = (id, code, message, data) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message, ...(data ? { data } : {}) } });
 
 /**
- * @param {{ dataDir: string|null, identity: Function, origin: (req) => string, keys?: { check(raw): { ok, key } }, rights?: Function, perMin?: { admin: number, user: number },
+ * @param {{ dataDir: string|null, identity: Function, origin: (req) => string, rights?: Function, perMin?: { admin: number, user: number },
  *   tools: object (зависимости createTools), version: () => string, clock?: () => number, log?: Function }} o
  */
 export function createMcp(o) {
@@ -36,8 +36,6 @@ export function createMcp(o) {
   function who(req) {
     const g = oauth.verify(req.get('authorization'));
     if (g) return { id: `oauth:${g.id}`, name: g.name, admin: !!g.admin, players: !!g.players, perMin: g.admin ? lim.admin : lim.user };
-    const raw = req.get('x-api-key');
-    if (raw && o.keys) { const c = o.keys.check(raw); if (c.ok) return { id: `key:${c.key.id}`, name: c.key.name, admin: false, players: !!c.key.players, perMin: Math.min(lim.admin, c.key.perMin || lim.user) }; }
     return null;
   }
 

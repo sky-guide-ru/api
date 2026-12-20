@@ -5,17 +5,21 @@ import { createAuth } from '../src/auth.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import YAML from 'yaml';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { createV1 } from '../src/v1/index.js';
-import { createKeyStore } from '../src/v1/keys.js';
-import { SPEC_FILE, mountDocs } from '../src/v1/docs.js';
 import { missingAccessories, accessoriesView, networthView } from '../src/v1/players.js';
 
+const SPEC_FILE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'openapi.yaml');
 const spec = YAML.parse(fs.readFileSync(SPEC_FILE, 'utf8'));
+// Внутренние ключи коннектора Claude владельца (как MCP_KEYS в src/index.js): других ключей у /v1 нет
+const PLAYER_KEY = 'sgi_player', OPEN_KEY = 'sgi_open', SLOW_KEY = 'sgi_slow';
+const fakeKeys = () => {
+  const keys = { [PLAYER_KEY]: { id: 'mcp-players', name: 'Claude', perMin: 50, players: true }, [OPEN_KEY]: { id: 'mcp-open', name: 'Claude', perMin: 1000, players: false }, [SLOW_KEY]: { id: 'slow', name: 'Медленный', perMin: 2, players: false } };
+  return { check: raw => (keys[raw] ? { ok: true, key: keys[raw] } : { ok: false, code: 'BAD_KEY' }) };
+};
 const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false });
 ajv.addSchema({ $id: 'spec', components: spec.components });
 
@@ -56,8 +60,7 @@ const WHERE = { FEATHER_TALISMAN: [{ kind: 'npc', textRu: 'Купить у NPC F
   BAT_TALISMAN: [{ kind: 'drop', textRu: 'Дроп с Bat в Spooky Festival', cost: [] }, { kind: 'trade', textRu: 'Обмен на 64 Bits', cost: [{ id: 'SKYBLOCK_BITS', count: 64 }] }] };
 
 function makeDeps(over = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-v1-'));
-  const keys = createKeyStore({ dataDir: dir });
+  const keys = fakeKeys();
   const calls = [];
   return {
     keys, calls, clientIp: req => req.headers['x-test-ip'] || '127.0.0.1', open: () => true, openPerMin: 1000,
@@ -127,7 +130,6 @@ async function withV1(over, fn) {
   const d = makeDeps(over);
   const app = express();
   app.use('/v1', createV1(d));
-  mountDocs(app);
   const srv = app.listen(0);
   await new Promise(r => srv.once('listening', r));
   const base = `http://127.0.0.1:${srv.address().port}`;
@@ -197,7 +199,7 @@ test('открытые ручки отвечают без ключа по схе
   await get(base, '/v1/version', '/v1/version');
   await get(base, '/v1/status', '/v1/status');
   const { r } = await get(base, '/v1/items/HYPERION', '/v1/items/{id}');
-  assert.equal(r.headers.get('access-control-allow-origin'), '*');
+  assert.equal(r.headers.get('access-control-allow-origin'), null, 'без CORS');
   assert.equal(r.headers.get('x-ratelimit-limit'), '1000');
   await get(base, '/v1/items/NOPE', '/v1/items/{id}', { status: 404 });
   await get(base, '/v1/items/bad%20id', '/v1/items/{id}', { status: 400 });
@@ -223,10 +225,14 @@ test('параметры списка обрезаются до разумных
   assert.deepEqual({ limit: r.q.limit, offset: r.q.offset, ids: r.q.ids }, { limit: 200, offset: 0, ids: ['A', 'B'] });
 }));
 
-test('CORS, только GET и ошибки в одном виде', () => withV1({}, async base => {
+test('без CORS (чужие сайты не читают /v1), только GET и ошибки в одном виде', () => withV1({}, async base => {
   const pre = await fetch(`${base}/v1/items/HYPERION`, { method: 'OPTIONS' });
-  assert.equal(pre.status, 204);
-  assert.match(pre.headers.get('access-control-allow-headers'), /X-API-Key/);
+  assert.equal(pre.status, 405);
+  assert.equal(pre.headers.get('access-control-allow-origin'), null);
+  const ok = await fetch(`${base}/v1/items/HYPERION`, { headers: { Origin: 'https://example.com' } });
+  assert.equal(ok.headers.get('access-control-allow-origin'), null, 'никаких Access-Control-Allow-Origin');
+  assert.equal(ok.headers.get('x-attribution'), null, 'нет условий для сторонних разработчиков');
+  assert.equal(ok.headers.get('link'), null);
   const post = await fetch(`${base}/v1/items/HYPERION`, { method: 'POST' });
   assert.equal(post.status, 405);
   assert.equal((await post.json()).code, 'METHOD');
@@ -238,12 +244,11 @@ test('CORS, только GET и ошибки в одном виде', () => with
 test('без открытого просмотра (PUBLIC_VIEW=0) открытые ручки тоже требуют ключ', () => withV1({ open: () => false }, async (base, d) => {
   const r = await fetch(`${base}/v1/items/HYPERION`);
   assert.equal(r.status, 401);
-  const { key } = d.keys.create({ name: 'Бот', players: true });
-  assert.equal((await fetch(`${base}/v1/items/HYPERION`, { headers: { 'X-API-Key': key } })).status, 200);
+  assert.equal((await fetch(`${base}/v1/items/HYPERION`, { headers: { 'X-API-Key': PLAYER_KEY } })).status, 200);
 }));
 
 // ---------- Игроки и ключи ----------
-test('данные игроков — только по ключу; неверный и отозванный ключ — 403', () => withV1({}, async (base, d) => {
+test('данные игроков — только внутреннему ключу коннектора; неверный ключ — 403', () => withV1({}, async (base, d) => {
   await get(base, '/v1/players/Steve/profiles', '/v1/players/{name}/profiles', { status: 401 });
   await get(base, '/v1/players/Steve/profiles/selected/summary', '/v1/players/{name}/profiles/{profile}/summary', { status: 401 });
   assert.equal(d.calls.filter(c => c[0] === 'view').length, 0, 'без ключа профиль не запрашивается');
@@ -253,8 +258,7 @@ test('данные игроков — только по ключу; неверн
   // неверный ключ на открытой ручке — тоже 403: ошибку в настройках клиента видно сразу
   assert.equal((await fetch(`${base}/v1/version`, { headers: { 'X-API-Key': 'oops' } })).status, 403);
 
-  const k = d.keys.create({ name: 'Мод', players: true, perMin: 50 });
-  const h = { 'X-API-Key': k.key };
+  const h = { 'X-API-Key': PLAYER_KEY };
   const { r } = await get(base, '/v1/players/Steve/profiles', '/v1/players/{name}/profiles', { headers: h });
   assert.equal(r.headers.get('x-ratelimit-limit'), '50');
   assert.equal(r.headers.get('x-ratelimit-remaining'), '49');
@@ -289,11 +293,6 @@ test('данные игроков — только по ключу; неверн
   const broken = await get(base, '/v1/players/Broken/profiles/selected/plan', '/v1/players/{name}/profiles/{profile}/plan', { headers: h, status: 503 });
   assert.equal(broken.body.code, 'HYPIXEL_UNAVAILABLE');
   assert.doesNotMatch(broken.body.error, /fetch/, 'внутренние ошибки наружу не идут');
-
-  d.keys.revoke(k.id);
-  const rv = await fetch(`${base}/v1/players/Steve/profiles`, { headers: h });
-  assert.equal(rv.status, 403);
-  assert.equal((await rv.json()).code, 'REVOKED');
 }));
 
 test('лимит ключа в минуту и лимит без ключа с одного адреса', () => withV1({ openPerMin: 3 }, async (base, d) => {
@@ -304,30 +303,17 @@ test('лимит ключа в минуту и лимит без ключа с �
   checkSchema('/v1/version', 429, await r.json());
   assert.equal((await fetch(`${base}/v1/version`, { headers: { 'x-test-ip': '2.2.2.2' } })).status, 200, 'у другого адреса свой лимит');
   // ключ: свой лимит, не зависит от адреса
-  const { key } = d.keys.create({ name: 'Бот', players: true, perMin: 2 });
-  const h = { 'X-API-Key': key, 'x-test-ip': '1.1.1.1' };
+  const h = { 'X-API-Key': SLOW_KEY, 'x-test-ip': '1.1.1.1' };
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 200);
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 200);
   assert.equal((await fetch(`${base}/v1/version`, { headers: h })).status, 429);
-  // лимит на сутки и пауза
-  const day = d.keys.create({ name: 'Бот на сутки', perDay: 1 });
-  const hd = { 'X-API-Key': day.key, 'x-test-ip': '3.3.3.3' };
-  assert.equal((await fetch(`${base}/v1/version`, { headers: hd })).status, 200);
-  const over = await fetch(`${base}/v1/version`, { headers: hd });
-  assert.equal(over.status, 429);
-  assert.equal((await over.json()).code, 'DAILY');
-  d.keys.setPaused(day.id, true);
-  const paused = await fetch(`${base}/v1/version`, { headers: hd });
-  assert.equal(paused.status, 403);
-  assert.equal((await paused.json()).code, 'PAUSED');
-  assert.ok(d.keys.journal(day.id).length >= 2, 'запросы ключа в журнале');
 }));
 
 // ---------- Готовые разборы для бота и мода ----------
 test('недостающие аксессуары: по одному на линейку, цена, +AP и где взять', () => withV1({}, async (base, d) => {
   const T = '/v1/players/{name}/profiles/{profile}/accessories/missing';
   await get(base, '/v1/players/Steve/profiles/selected/accessories/missing', T, { status: 401 });
-  const h = { 'X-API-Key': d.keys.create({ name: 'Бот Telegram', players: true }).key };
+  const h = { 'X-API-Key': PLAYER_KEY };
   const { body } = await get(base, '/v1/players/Steve/profiles/selected/accessories/missing', T, { headers: h });
   assert.deepEqual(body.items.map(r => r.id), ['FEATHER_RING', 'SPEED_ARTIFACT', 'BAT_TALISMAN'], 'старшая версия линейки, дешевле за 1 AP первыми, без цены — в конце');
   assert.equal(body.all, 3);
@@ -346,7 +332,7 @@ test('недостающие аксессуары: по одному на лин
 }));
 
 test('аксессуары, networth и улучшения предмета по схемам описания', () => withV1({}, async (base, d) => {
-  const h = { 'X-API-Key': d.keys.create({ name: 'Мод', players: true }).key };
+  const h = { 'X-API-Key': PLAYER_KEY };
   const acc = await get(base, '/v1/players/Steve/profiles/Apple/accessories', '/v1/players/{name}/profiles/{profile}/accessories', { headers: h });
   assert.equal(acc.body.magicalPower, 120);
   assert.deepEqual(acc.body.steps.map(s => [s.kind, s.perMp]), [['buy', 100], ['tier', 500], ['enrich', null]]);
@@ -372,17 +358,17 @@ test('аксессуары, networth и улучшения предмета по
 test('свои лоты AH: только по ключу с данными игроков, по схеме описания', () => withV1({}, async (base, d) => {
   const T = '/v1/players/{name}/profiles/{profile}/auctions';
   await get(base, '/v1/players/Steve/profiles/Apple/auctions', T, { status: 401 });
-  const h = { 'X-API-Key': d.keys.create({ name: 'Мод', players: true }).key };
+  const h = { 'X-API-Key': PLAYER_KEY };
   const { body } = await get(base, '/v1/players/Steve/profiles/Apple/auctions', T, { headers: h });
   assert.deepEqual(body.listings.map(l => l.status), ['sold', 'active']);
   assert.equal(body.bazaar, false);
-  const other = { 'X-API-Key': d.keys.create({ name: 'Чужой бот' }).key };
+  const other = { 'X-API-Key': OPEN_KEY };
   assert.equal((await get(base, '/v1/players/Steve/profiles/Apple/auctions', T, { headers: other, status: 403 })).body.code, 'NO_SCOPE');
 }));
 
 test('сравнение: до 4 игроков, ошибка одного не ломает ответ', () => withV1({}, async (base, d) => {
   await get(base, '/v1/compare?p=Steve', '/v1/compare', { status: 401 });
-  const h = { 'X-API-Key': d.keys.create({ name: 'Бот', players: true }).key };
+  const h = { 'X-API-Key': PLAYER_KEY };
   const { body } = await get(base, '/v1/compare?p=Steve/Apple&p=Secret&p=Nobody&p=Steve/Banana', '/v1/compare', { headers: h });
   assert.equal(body.players[0].profile, 'Apple');
   assert.deepEqual(body.players.slice(1).map(p => p.code), ['HIDDEN', 'NOT_FOUND', 'NO_PROFILE']);
@@ -422,7 +408,7 @@ test('разделы сайта без ключа: календарь, лиде�
 test('разделы игрока по ключу: снаряжение, коллекции, Bits, гайды, история', () => withV1({}, async (base, d) => {
   const T = s => `/v1/players/{name}/profiles/{profile}/${s}`;
   await get(base, '/v1/players/Steve/profiles/Apple/gear', T('gear'), { status: 401 });
-  const h = { 'X-API-Key': d.keys.create({ name: 'Бот', players: true }).key };
+  const h = { 'X-API-Key': PLAYER_KEY };
   for (const s of ['gear', 'progress', 'pets', 'map', 'collections', 'minions', 'museum', 'sacks', 'essence', 'maxwell', 'guides']) {
     const { body } = await get(base, `/v1/players/Steve/profiles/Apple/${s}`, T(s), { headers: h });
     assert.equal(body.player, 'Steve');
@@ -439,33 +425,28 @@ test('разделы игрока по ключу: снаряжение, кол�
   assert.equal((await get(base, '/v1/players/Secret/profiles/Apple/museum', T('museum'), { headers: h, status: 404 })).body.code, 'HIDDEN');
 }));
 
-test('данные игроков — только ключам с отметкой players (собственные клиенты); условия в заголовках', () => withV1({}, async (base, d) => {
-  const plain = d.keys.create({ name: 'Чужой бот' });
-  const h = { 'X-API-Key': plain.key };
+test('данные игроков — только ключу с отметкой players (коннектор владельца)', () => withV1({}, async (base, d) => {
+  const h = { 'X-API-Key': OPEN_KEY };
   for (const [url, tpl] of [['/v1/players/Steve/profiles', '/v1/players/{name}/profiles'], ['/v1/players/Steve/profiles/Apple/accessories/missing', '/v1/players/{name}/profiles/{profile}/accessories/missing'], ['/v1/compare?p=Steve', '/v1/compare']]) {
     assert.equal((await get(base, url, tpl, { headers: h, status: 403 })).body.code, 'NO_SCOPE');
   }
   assert.equal(d.calls.filter(c => c[0] === 'view').length, 0, 'без отметки профиль не запрашивается');
-  const open = await get(base, '/v1/items/HYPERION', '/v1/items/{id}', { headers: h });
-  assert.equal(open.r.headers.get('x-attribution'), 'Data: Sky Guide (https://sky-guide.ru)');
-  assert.match(open.r.headers.get('link'), /api-terms.*terms-of-service/);
-  d.keys.setPlayers(plain.id, true);
-  await get(base, '/v1/players/Steve/profiles', '/v1/players/{name}/profiles', { headers: h });
-  d.keys.setPlayers(plain.id, false);
-  await get(base, '/v1/players/Steve/profiles', '/v1/players/{name}/profiles', { headers: h, status: 403 });
+  await get(base, '/v1/items/HYPERION', '/v1/items/{id}', { headers: h });
 }));
 
-// ---------- Swagger ----------
-test('страница Swagger и описание открываются, файлы — свои, без CDN', () => withV1({}, async base => {
-  const page = await fetch(`${base}/api/docs/`);
-  assert.equal(page.status, 200);
-  const html = await page.text();
-  assert.doesNotMatch(html, /https?:\/\//, 'никаких внешних адресов');
-  assert.doesNotMatch(html, /<script>(?!<)/, 'без встроенных скриптов');
-  for (const f of html.match(/\/api\/docs\/[\w.-]+/g)) assert.equal((await fetch(base + f)).status, 200, f);
-  assert.equal((await fetch(`${base}/api/docs`, { redirect: 'manual' })).status, 301);
-  const y = await fetch(`${base}/api/docs/openapi.yaml`);
-  assert.match(y.headers.get('content-type'), /yaml/);
-  assert.equal(YAML.parse(await y.text()).info.title, 'Sky Guide API');
-  assert.equal((await fetch(`${base}/api/docs/package.json`)).status, 404, 'отдаём только файлы страницы');
+test('без ключа — только адреса страниц сайта (anonymous), остальное 404; внутренний ключ открывает всё', () => withV1({ anonymous: ['/wiki', '/election', '/mining-events'] }, async base => {
+  assert.equal((await fetch(`${base}/v1/election`)).status, 200);
+  assert.equal((await fetch(`${base}/v1/mining-events`)).status, 200);
+  for (const p of ['/v1/bazaar', '/v1/flips/bazaar', '/v1/items/HYPERION', '/v1/leaderboard', '/v1/version', '/v1/electionx']) {
+    const r = await fetch(base + p);
+    assert.equal(r.status, 404, p);
+    assert.equal((await r.json()).code, 'NOT_FOUND');
+  }
+  assert.equal((await fetch(`${base}/v1/bazaar`, { headers: { 'X-API-Key': OPEN_KEY } })).status, 200);
 }));
+
+test('описание адресов — внутреннее: без условий и документации для сторонних разработчиков', () => {
+  assert.equal(spec.info.termsOfService, undefined);
+  assert.doesNotMatch(JSON.stringify(spec), /api-terms|\/api\/docs|sky-guide\.ru\/api/, 'нет ссылок на страницу условий и Swagger');
+  assert.ok(!spec.servers.some(x => /^https?:/.test(x.url)), 'не зовём внешних клиентов на боевой адрес');
+});

@@ -9,7 +9,6 @@ import { buildCatalog, priceCard } from '@sky-guide/core/catalog/index.js';
 import { createCatalogJob, mountCatalogRoutes } from '../src/catalog.js';
 import { itemPage, wikiHome, itemSection, mobList, mobPage } from '@sky-guide/core/wiki/index.js';
 import { createV1 } from '../src/v1/index.js';
-import { createKeyStore } from '../src/v1/keys.js';
 
 const hyItems = { lastUpdated: 1, items: [{ id: 'HYPERION', name: 'Hyperion', tier: 'LEGENDARY', category: 'SWORD', stats: { DAMAGE: 260 } }, { id: 'ENCHANTED_DIAMOND', name: 'Enchanted Diamond', tier: 'UNCOMMON' }] };
 const neu = { items: new Map([['HYPERION', { id: 'HYPERION', name: 'Hyperion', lore: [], recipes: [], recipe: { A1: 'ENCHANTED_DIAMOND:8' } }]]), constants: {} };
@@ -95,7 +94,7 @@ test('/v1/catalog и карточка с ценами', async () => {
   const { job } = makeJob();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-cat-v1-'));
   const d = {
-    keys: createKeyStore({ dataDir: dir }), clientIp: () => '127.0.0.1', open: () => true, openPerMin: 1000,
+    keys: { check: () => ({ ok: false, code: 'BAD_KEY' }) }, clientIp: () => '127.0.0.1', open: () => true, openPerMin: 1000,
     catalog: { meta: () => job.meta(), item: id => { const c = job.item(id); return c ? { ...c, price: priceCard(c.id, job.get(), { info: () => null }) } : null; } },
     wiki: { item: id => { const c = job.item(id); return c ? itemPage(c.id, job.get(), {}) : null; }, home: () => wikiHome(job.get()), section: id => itemSection(job.get(), id), mobs: () => mobList(job.get()), mob: id => mobPage(id, job.get()) },
   };

@@ -1,4 +1,4 @@
-// Коннектор Claude (/mcp): вход OAuth любому аккаунту (DCR + PKCE S256), профили игроков — только владельцу и праву claude.players, адреса возврата только Claude,
+// Коннектор Claude (/mcp): вход OAuth только аккаунту владельца сайта (DCR + PKCE S256), других аккаунтов и ключей нет, адреса возврата только Claude,
 // протокол MCP (initialize, tools/list, tools/call), инструменты отвечают из справочника и /v1 с источником, без входа — 401 с подсказкой.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,14 +22,15 @@ const CAT = {
 };
 const OWNER = { name: 'Owner', owner: true, admin: true };
 
-const RIGHTS = { Owner: { admin: true, players: true }, Helper: { admin: false, players: true }, Friend: { admin: false, players: false } };
-async function setup({ me = OWNER, keys = null, oauthPerMin } = {}) {
+// Как auth.claudeRights: права есть только у владельца сайта, у остальных аккаунтов — null (вход закрыт)
+const RIGHTS = { Owner: { admin: true, players: true } };
+async function setup({ me = OWNER, oauthPerMin } = {}) {
   const rights = { ...RIGHTS };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-mcp-'));
   const calls = [];
   let who = me;
   const mcp = createMcp({
-    oauthPerMin, dataDir: dir, identity: () => who, origin: () => 'https://sky-guide.test', keys, rights: by => rights[by.name] || null, version: () => '0.0.0', log: () => {},
+    oauthPerMin, dataDir: dir, identity: () => who, origin: () => 'https://sky-guide.test', rights: by => rights[by.name] || null, version: () => '0.0.0', log: () => {},
     tools: {
       site: () => 'https://sky-guide.test', catalog: () => CAT, meta: () => ({ version: CAT.version, builtAt: CAT.builtAt }), price: id => ({ id, npc: 10 }),
       v1: async (p, q, o) => {
@@ -173,7 +174,7 @@ test('Claude Code: локальный адрес возврата с любым 
   try { assert.ok((await connect(t, { redirect: 'http://localhost:3118/callback' })).access_token); } finally { t.close(); }
 });
 
-test('согласие: любой аккаунт, гость — на вход, PKCE обязателен, отказ возвращает access_denied', async () => {
+test('согласие: только владелец, другой аккаунт — «Коннектор закрыт», гость — на вход, PKCE обязателен, отказ возвращает access_denied', async () => {
   const t = await setup();
   try {
     const reg = await (await fetch(`${t.base}/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: ['https://claude.ai/api/mcp/auth_callback'] }) })).json();
@@ -190,11 +191,13 @@ test('согласие: любой аккаунт, гость — на вход,
     const guest = await fetch(`${t.base}/oauth/authorize?${q}`, { redirect: 'manual' });
     assert.equal(guest.status, 302);
     assert.match(guest.headers.get('location'), /^\/login\?next=%2Foauth%2Fauthorize/);
-    // друг без права — страница без профилей игроков
+    // любой другой аккаунт — «Коннектор закрыт», без кнопки «Разрешить»
     t.setMe({ name: 'Friend' });
-    const fp = await (await fetch(`${t.base}/oauth/authorize?${q}`)).text();
-    assert.match(fp, /Аккаунт <b>Friend<\/b>/);
-    assert.doesNotMatch(fp, /профили игроков/);
+    const fr = await fetch(`${t.base}/oauth/authorize?${q}`);
+    assert.equal(fr.status, 403);
+    const fp = await fr.text();
+    assert.match(fp, /только у владельца сайта/);
+    assert.doesNotMatch(fp, /name="nonce"/);
     // отметка страницы владельца не подходит другому аккаунту
     t.setMe(OWNER);
     const op = await (await fetch(`${t.base}/oauth/authorize?${q}`)).text();
@@ -202,7 +205,12 @@ test('согласие: любой аккаунт, гость — на вход,
     const nonce = /name="nonce" value="([^"]+)"/.exec(op)[1];
     t.setMe({ name: 'Friend' });
     assert.equal((await fetch(`${t.base}/oauth/authorize`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ...Object.fromEntries(q), nonce, decision: 'allow' }) })).status, 403);
+    // права пропали между страницей и «Разрешить» — кода нет
     t.setMe(OWNER);
+    const nr = /name="nonce" value="([^"]+)"/.exec(await (await fetch(`${t.base}/oauth/authorize?${q}`)).text())[1];
+    const saved = t.rights.Owner; delete t.rights.Owner;
+    assert.equal((await fetch(`${t.base}/oauth/authorize`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ...Object.fromEntries(q), nonce: nr, decision: 'allow' }) })).status, 403);
+    t.rights.Owner = saved;
     const n2 = /name="nonce" value="([^"]+)"/.exec(await (await fetch(`${t.base}/oauth/authorize?${q}`)).text())[1];
     const deny = await fetch(`${t.base}/oauth/authorize`, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ...Object.fromEntries(q), nonce: n2, decision: 'deny' }) });
     assert.equal(new URL(deny.headers.get('location')).searchParams.get('error'), 'access_denied');
@@ -212,38 +220,18 @@ test('согласие: любой аккаунт, гость — на вход,
   } finally { t.close(); }
 });
 
-test('права: друг — справочник да, профили нет; роль с правом — профили без скрытых; удалённый аккаунт — 401', async () => {
-  const t = await setup({ me: { name: 'Friend' } });
+test('права: только владелец; аккаунт без прав — 401; ключ /v1 в заголовке не пускает', async () => {
+  const t = await setup();
   try {
     const tok = await connect(t);
-    const call = async (name, args, token = tok.access_token) => (await (await rpc(t.base, token, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } })).json()).result;
-    assert.equal((await call('fact', { query: 'Summoning Eye' })).isError, false);
-    assert.match((await call('player', { name: 'Steve' })).content[0].text, /только владельцу сайта и тем, кому он выдал право/);
-    await call('market', { what: 'bazaar', q: 'diamond' });
-    assert.equal(t.calls.at(-1).o.access, 'open');
-    // владелец выдал роль — права на следующем же запросе
-    t.rights.Friend = { admin: false, players: true };
+    const call = async (name, args) => (await (await rpc(t.base, tok.access_token, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } })).json()).result;
     await call('player', { name: 'Steve' });
-    assert.equal(t.calls.at(-1).o.access, 'players');
-    // свои подключения видит только сам
-    assert.equal(t.mcp.oauth.list('Friend').length, 1);
-    assert.equal(t.mcp.oauth.list('Other').length, 0);
-    assert.throws(() => t.mcp.oauth.revoke(t.mcp.oauth.list()[0].id, 'Other'));
-    delete t.rights.Friend;
+    assert.equal(t.calls.at(-1).o.access, 'admin');
+    // права пропали (аккаунт больше не владелец или удалён) — подключение сразу перестаёт работать
+    delete t.rights.Owner;
     assert.equal((await rpc(t.base, tok.access_token, { jsonrpc: '2.0', id: 4, method: 'ping' })).status, 401);
-  } finally { t.close(); }
-});
-
-test('запасной вход: ключ /v1 — свои права и свой лимит', async () => {
-  const keys = { check: raw => (raw === 'good' ? { ok: true, key: { id: 'k1', name: 'Мой', players: true, perMin: 2 } } : raw === 'open' ? { ok: true, key: { id: 'k2', name: 'Чужой бот', players: false, perMin: 60 } } : { ok: false }) };
-  const t = await setup({ keys });
-  try {
-    assert.equal((await rpc(t.base, null, { jsonrpc: '2.0', id: 1, method: 'ping' }, { 'X-API-Key': 'good' })).status, 200);
-    assert.equal((await rpc(t.base, null, { jsonrpc: '2.0', id: 1, method: 'ping' }, { 'X-API-Key': 'good' })).status, 200);
-    assert.equal((await rpc(t.base, null, { jsonrpc: '2.0', id: 1, method: 'ping' }, { 'X-API-Key': 'good' })).status, 429); // perMin 2
-    const r = await (await rpc(t.base, null, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'player', arguments: { name: 'Steve' } } }, { 'X-API-Key': 'open' })).json();
-    assert.match(r.result.content[0].text, /только владельцу/);
-    assert.equal((await rpc(t.base, null, { jsonrpc: '2.0', id: 1, method: 'ping' }, { 'X-API-Key': 'bad' })).status, 401);
+    // ключей для коннектора нет: заголовок X-API-Key не даёт входа
+    assert.equal((await rpc(t.base, null, { jsonrpc: '2.0', id: 1, method: 'ping' }, { 'X-API-Key': 'sg_AAAAAAAAAA_' + 'x'.repeat(32) })).status, 401);
   } finally { t.close(); }
 });
 
