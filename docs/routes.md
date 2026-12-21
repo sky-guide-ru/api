@@ -83,7 +83,6 @@
 - `GET /api/admin/hypixel-key`
 - `GET /api/admin/hypixel-news`
 - `GET /api/admin/hypixel-news/queue`
-- `GET /api/admin/hypixel-poll`
 - `GET /api/admin/leaderboard/removed`
 - `GET /api/admin/mail/check`
 - `GET /api/admin/monitor`
@@ -128,7 +127,6 @@
 - `PUT /api/admin/discord/guild`
 - `PUT /api/admin/hypixel-key`
 - `PUT /api/admin/hypixel-news/:id`
-- `PUT /api/admin/hypixel-poll`
 - `PUT /api/admin/facts`
 - `PUT /api/admin/plan-graph`
 - `PUT /api/admin/hypixel-news/ai`

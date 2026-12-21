@@ -6,7 +6,7 @@ import { apiStats, keySince } from '@sky-guide/core/lib/api-stats.js';
 import { PARTS, statePart, partVersions, lightAnalysis, lightMember } from '@sky-guide/core/lib/state-parts.js';
 import { createStatus, HYPIXEL_LIMIT } from './status.js';
 import { keyedCallsRecent, keyedPause, keyUsage, resolveUuid, resolveName, getPlayer, checkKey, resetKeyedPause } from '@sky-guide/core/hypixel.js';
-import { createHypixelKey, mountHypixelKey, createAutoPoll } from './hypixel-key.js';
+import { createHypixelKey, mountHypixelKey } from './hypixel-key.js';
 import { createPlanGraph, mountPlanGraph } from './plan-graph.js';
 import { createFactsLayer, mountFactsRoutes } from './catalog-facts.js';
 import * as corePlan from '@sky-guide/core/plan/index.js';
@@ -47,7 +47,7 @@ import * as hnewsCore from '@sky-guide/core/hypixel-news/index.js';
 import { itemPage, wikiUpgrades, mergeSet, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage, islandMap, islandRoute } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
-import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerBackgroundTick, ownerFirstLoad, ownerOpened, ownerManualRefresh, setAutoPoll, autoPollOn } from '@sky-guide/core/state.js';
+import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerBackgroundTick, ownerOpened, ownerManualRefresh } from '@sky-guide/core/state.js';
 import { bazaarFlips, craftFlips, cropProfits, npcPrices } from '@sky-guide/core/analysis/money.js';
 import { iconMeta, getSkin, getTexture, getRender, getAvatar } from '@sky-guide/core/icons.js';
 import { loadPacks, packs, probePacks } from '@sky-guide/core/packs.js';
@@ -58,7 +58,7 @@ import { getItemRu, getLoreRu, getLoreEn, allItems, searchItems, normalizeId, lo
 import { createAuth } from './auth.js';
 import { gzip } from './lib/gzip.js';
 import { staticAssets } from './lib/static-assets.js';
-import { createPlayers, readViewRequest, fixNick } from '@sky-guide/core/players.js';
+import { createPlayers, readViewRequest, fixNick, DISK_TTL_MS } from '@sky-guide/core/players.js';
 import { createDiskCache } from '@sky-guide/core/lib/disk-cache.js';
 import { createHistoryFiles, sliceRange } from '@sky-guide/core/history.js';
 import { attachLiveAdvisor } from './live-advisor/integration/attach.js';
@@ -277,7 +277,8 @@ geo.start();
 app.post('/api/t', express.text({ type: () => true, limit: '16kb' }), beaconHandler(monitor, { clientIp: req => auth.clientIp(req), isOwner: req => auth.isOwnerRequest(req), build: () => buildId(), country: ip => geo.country(ip) }));
 // /v1 — адреса страниц самого сайта (вики, выборы, ивенты, аккаунт) — до входа: им не нужны cookie сайта; данные игроков — только коннектору владельца
 const corePkg = (() => { try { return createRequire(import.meta.url)('@sky-guide/core/package.json'); } catch { return {}; } })();
-const playerView = want => (players.isOwner(want) ? Promise.resolve({ owner: true, want, ...state }) : players.get(want));
+// Профиль по действию человека (команда бота, анкета, коннектор владельца, редактор нод): свежие данные, если сохранённым больше 10 минут
+const playerView = want => (players.isOwner(want) ? Promise.resolve({ owner: true, want, ...state }) : players.get(want, { open: true }));
 const v1Step = s => ({ id: s.id, cat: s.cat, priority: s.priority, effort: s.effort || null, title: s.title, why: s.why || '', how: s.how || [],
   items: s.items || [], cost: s.cost ?? null, payoff: s.payoff || null, needsSaving: !!s.needsSaving, link: s.link || null });
 // Чек-лист улучшений своих экземпляров: и для сайта (/api/item/:id/upgrades), и для /v1
@@ -550,7 +551,7 @@ const board = createLeaderboard({ file: path.join(config.dataDir, 'leaderboard.j
 const recordOwner = () => { if (state.status === 'ok' && state.member && pricesReady()) board.record({ player: state.player, member: state.member, analysis: state.analysis, updatedAt: state.updatedAt }); };
 bus.on('profile', recordOwner); bus.on('prices', recordOwner);
 bus.on('profile', () => warmEnAnalysis()); bus.on('prices', () => warmEnAnalysis());
-const players = createPlayers({ owner: () => state, ownerName: () => config.player, maxViews: 60, autoRefresh: autoPollOn, diskCache: createDiskCache({ dir: path.join(config.dataDir, 'hypixel-cache') }), rankFor, guildFor: guildForBoard, bingoFor: bingoRawFor, bingoEvent, statusFor, historyFiles, keepHistory: name => !!auth.users.get(name), onUpdate: v => board.record(v) });
+const players = createPlayers({ owner: () => state, ownerName: () => config.player, maxViews: 60, diskCache: createDiskCache({ dir: path.join(config.dataDir, 'hypixel-cache'), expire: { prefix: 'p_', ms: DISK_TTL_MS } }), rankFor, guildFor: guildForBoard, bingoFor: bingoRawFor, bingoEvent, statusFor, historyFiles, keepHistory: name => !!auth.users.get(name), onUpdate: v => board.record(v) });
 auth.setProfileLookup(name => players.profileNames(name)); // проверка профиля друга на /account
 // Гость и обычный Discord-аккаунт делят один лимит разных профилей на IP за 10 минут. Парольные роли работают как раньше.
 const guestLimiter = createGuestLimiter({ max: Number(process.env.GUEST_PLAYERS_PER_10MIN) || 30 });
@@ -590,9 +591,8 @@ app.use('/api', (req, res, next) => {
     if (!want && req.sbGuest) { const e = new Error('Введи ник игрока'); e.code = 'NO_PLAYER'; throw e; }
     if (!want || players.isOwner(want)) {
       if (visible || force) markOwnerWatched();
-      // Автоопрос выключен, а профиля нет ни в памяти, ни на диске — первая загрузка по открытию страницы
+      // В Hypixel — только когда человек открыл страницу (данным больше 10 минут или профиля ещё нет); тихие перечитывания — кэш
       if (opened) { const p = ownerOpened(); if (p) await p; }
-      else if (visible && !state.member) ownerFirstLoad();
       checkPublicPrivacy(state);
       const mine = !req.sbGuest && (self || !home) && (!u?.publicAccount || normalizeUuidForView(state.member?.uuid) === u.uuid);
       // Лента событий и история владельца — то, что сайт копит сам (когда играл, что покупал). Посторонним — нет
@@ -862,6 +862,8 @@ mountLeaderboardRoutes(app, { board, express, isAdmin: req => auth.can(req, 'lea
 app.get('/api/compare', async (req, res) => {
   const raw = [].concat(req.query.p || []).map(String).filter(Boolean).slice(0, 4);
   if (!raw.length) return res.status(400).json({ error: 'Выбери хотя бы одного игрока' });
+  // Человек сам открыл сравнение или добавил игрока (web шлёт X-SB-Open) — можно спросить Hypixel; перечитывание по таймеру — только кэш
+  const open = req.get('X-SB-Hidden') !== '1' && req.get('X-SB-Open') === '1';
   const out = await Promise.all(raw.map(async s => {
     const [player, profile = ''] = s.split('/').map(x => x.trim());
     const want = { player: player.slice(0, 32), profile: profile.slice(0, 40) };
@@ -872,7 +874,7 @@ app.get('/api/compare', async (req, res) => {
       return { query: want, error: req.sbUser?.publicAccount ? 'Слишком много попыток. Попробуйте позже.' : 'Слишком много разных игроков за 10 минут. Подожди немного или войди на сайт', errorCode: 'RATE' };
     }
     try {
-      const v = players.isOwner(want) ? { ...state } : await players.get(want);
+      const v = players.isOwner(want) ? { ...state } : await players.get(want, { open });
       if (!v.member) throw new Error(v.error || 'Профиль ещё не загружен');
       return summarizeForCompare(v);
     } catch (e) { return { query: want, error: e.message, errorCode: e.code || null }; }
@@ -949,10 +951,9 @@ async function testDiscordAlert() {
   try { return { ok: await discordAlerts.send({ title: 'Проверка: тревоги о сбоях будут приходить сюда', text: 'Сюда придёт сообщение, только если с сайтом что-то серьёзно не так: упал, почти не отвечает, кончается память или диск, Hypixel не принимает ключ.', kind: 'test' }), mode: discordAlerts.mode() }; } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; }
 }
 // Страница «Discord-бот» (только владельцу): списки каналов и ролей с сервера, правка настроек, «Создать канал/роли», проверка
-// Автоопрос профилей Hypixel (переключатель там же, по умолчанию выключен): data/hypixel-poll.json → core setAutoPoll
-const autoPoll = createAutoPoll({ file: path.join(config.dataDir, 'hypixel-poll.json'), apply: setAutoPoll });
+// Автоопроса профилей Hypixel больше нет (правила Hypixel): старый переключатель data/hypixel-poll.json не читается
 mountHypixelKey(app, {
-  express, requireAdmin: auth.requireAdmin, key: hypixelKey, poll: autoPoll,
+  express, requireAdmin: auth.requireAdmin, key: hypixelKey,
   health: () => { const h = apiStats.snapshot().hypixel; return h.keyErrorAt > (h.keyOkAt || 0) ? { state: 'invalid', error: h.keyError } : { state: h.keyOkAt ? 'ok' : 'unknown' }; },
 });
 // Редактор нод «Что делать» (только владельцу): слой правок data/plan-overlay.json поверх графа core

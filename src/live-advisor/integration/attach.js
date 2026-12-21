@@ -91,8 +91,7 @@ export function attachLiveAdvisor({ app, bus, state, deps, dataDir }) {
   r.get('/state', async (req, res) => {
     const view = await viewOf(req);
     const user = who(req);
-    // Открыли чужой профиль — совет по его данным готовится сам (если его нет или он старше 3 часов)
-    if (view) live.ensureViewAdvice(view, user, langOf());
+    // Чужой профиль в ИИ сам не уходит: совет по нему — только кнопкой (POST /refresh)
     const st = live.getState(user, view);
     if (Array.isArray(st?.chat)) {
       const from = Math.max(0, st.chat.length - 30); // подсказки только у последних ответов: ответ не раздувается
