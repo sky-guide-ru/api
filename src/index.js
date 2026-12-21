@@ -47,7 +47,7 @@ import * as hnewsCore from '@sky-guide/core/hypixel-news/index.js';
 import { itemPage, wikiUpgrades, mergeSet, abilityTextFromLore, wikiHome, pathUnits, itemSection, mobList, mobPage, npcList, npcPage, islandList, islandPage, islandMap, islandRoute } from '@sky-guide/core/wiki/index.js';
 import { setCollectionsResource } from '@sky-guide/core/analysis/roadmap.js';
 import { setCraftCollections } from '@sky-guide/core/analysis/money.js';
-import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerBackgroundTick, ownerFirstLoad, setAutoPoll, autoPollOn } from '@sky-guide/core/state.js';
+import { state, bus, refreshProfile, reanalyze, reanalyzeForPrices, markOwnerWatched, ownerBackgroundTick, ownerFirstLoad, ownerOpened, ownerManualRefresh, setAutoPoll, autoPollOn } from '@sky-guide/core/state.js';
 import { bazaarFlips, craftFlips, cropProfits, npcPrices } from '@sky-guide/core/analysis/money.js';
 import { iconMeta, getSkin, getTexture, getRender, getAvatar } from '@sky-guide/core/icons.js';
 import { loadPacks, packs, probePacks } from '@sky-guide/core/packs.js';
@@ -573,6 +573,9 @@ app.use('/api', (req, res, next) => {
   req.sbSelf = self;
   // Вкладка в фоне (клиент шлёт X-SB-Hidden: 1): данные отдаём из кэша, ради неё лимит Hypixel не тратим
   const visible = req.get('X-SB-Hidden') !== '1';
+  // Человек сам открыл профиль (заход, перезагрузка, выбор ника, возврат на вкладку — web load(OPEN)): при выключенном
+  // автоопросе свежие данные у Hypixel, если сохранённым больше 10 минут. Тихие перечитывания этой пометки не несут
+  const opened = visible && req.get('X-SB-Open') === '1';
   const checkPublicPrivacy = v => {
     if (u?.publicAccount && normalizeUuidForView(v.member?.uuid) !== u.uuid
       && [v.player?.name, want?.player].some(n => hiddenPlayers().has(String(n || '').toLowerCase()))) {
@@ -588,7 +591,8 @@ app.use('/api', (req, res, next) => {
     if (!want || players.isOwner(want)) {
       if (visible || force) markOwnerWatched();
       // Автоопрос выключен, а профиля нет ни в памяти, ни на диске — первая загрузка по открытию страницы
-      if (visible && !state.member) ownerFirstLoad();
+      if (opened) { const p = ownerOpened(); if (p) await p; }
+      else if (visible && !state.member) ownerFirstLoad();
       checkPublicPrivacy(state);
       const mine = !req.sbGuest && (self || !home) && (!u?.publicAccount || normalizeUuidForView(state.member?.uuid) === u.uuid);
       // Лента событий и история владельца — то, что сайт копит сам (когда играл, что покупал). Посторонним — нет
@@ -596,7 +600,7 @@ app.use('/api', (req, res, next) => {
     }
     // Свой профиль друга обновляется чаще (раз в минуту, пока открыт), чужие — раз в 3 минуты
     const t0 = Date.now();
-    const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force, timing: req.sbTiming });
+    const v = await players.get(want, { force, peek, ttlMs: self ? 3 * 60_000 : undefined, passive: !visible && !force, open: opened, timing: req.sbTiming });
     checkPublicPrivacy(v);
     // Кэш профилей: данные собраны до этого запроса — ушли сразу из памяти; собраны сейчас — ждали Hypixel
     if (!peek) perf.profileView(!!v.member && v.updatedAt < t0);
@@ -986,7 +990,6 @@ app.get('/api/stream', (req, res) => {
   req.on('close', () => { streams.release(ip); bus.off('profile', onProfile); bus.off('prices', onPrices); bus.off('live', onLive); clearInterval(ping); });
 });
 
-let lastManualRefresh = 0;
 app.post('/api/refresh', async (req, res) => {
   const want = req.sbWant;
   if (!want && req.sbGuest) return res.json({ ok: false, status: 'error', error: 'Введи ник игрока' });
@@ -994,7 +997,8 @@ app.post('/api/refresh', async (req, res) => {
   if (lim) return res.json({ ok: false, status: 'limited', errorCode: 'RATE', limitedUntil: lim.until, error: lim.daily ? 'Суточный лимит запросов к Hypixel исчерпан: показаны последние данные' : 'Hypixel просит подождать: показаны последние данные' });
   if (!want || players.isOwner(want)) {
     // Друзья тоже могут обновить профиль владельца, но не чаще раза в 20 секунд на всех (лимит Hypixel)
-    if (req.sbUser?.admin || Date.now() - lastManualRefresh > 20_000) { lastManualRefresh = Date.now(); await refreshProfile(); }
+    // Не чаще раза в минуту для всех (свежим данным меньше минуты — уже свежие, state.js ownerManualRefresh)
+    await ownerManualRefresh();
     return res.json({ ok: true, status: state.status });
   }
   try { const v = await req.sbView({ force: true }); res.json({ ok: true, status: v.error ? 'error' : v.status, error: v.error }); }
