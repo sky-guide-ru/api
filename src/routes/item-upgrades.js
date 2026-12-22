@@ -15,6 +15,7 @@ import { MP_BY_RARITY } from '@sky-guide/core/parse/gear.js';
 import { profileMode } from '@sky-guide/core/lib/profile-mode.js';
 import { npcCoinPrice } from '@sky-guide/core/lib/npc-shop.js';
 
+const safe = f => { try { return f() || null; } catch { return null; } };
 const RARITIES = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC', 'DIVINE', 'SPECIAL', 'VERY SPECIAL'];
 
 let upMemo = null;
@@ -110,6 +111,8 @@ export function itemUpgradeCopies(member, id, deps) {
         family: plan.kind === 'accessory' ? accessoryFamily(it.id, bagIds, neu.constants?.misc?.talisman_upgrades, neu.items) : null,
         // абзацами: многострочные описания переводятся словарём целиком, построчно они остаются на английском
         loreRu: translateLore ? translateLore(it.lore || []).lines : (it.lore || []).map(l => translateLoreLine(l)), plan,
+        // «Улучшить и применить» от этого экземпляра: стоящие чары, реформа и камни уже учтены (у аксессуаров — своя линейка)
+        wiki: plan.kind !== 'accessory' ? safe(() => deps.wikiFor?.(it, member)) : null,
       });
     }
   }
