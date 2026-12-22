@@ -282,7 +282,9 @@ const playerView = want => (players.isOwner(want) ? Promise.resolve({ owner: tru
 const v1Step = s => ({ id: s.id, cat: s.cat, priority: s.priority, effort: s.effort || null, title: s.title, why: s.why || '', how: s.how || [],
   items: s.items || [], cost: s.cost ?? null, payoff: s.payoff || null, needsSaving: !!s.needsSaving, link: s.link || null });
 // Чек-лист улучшений своих экземпляров: и для сайта (/api/item/:id/upgrades), и для /v1
-const upgradeDeps = { neu, priceOf, buyPriceOf, get binVar() { return prices.binVar; }, petPriceOf, translateLoreLine, translateLore };
+const upgradeDeps = { neu, priceOf, buyPriceOf, get binVar() { return prices.binVar; }, petPriceOf, translateLoreLine, translateLore,
+  // «Улучшить и применить» в карточке своей вещи: от того, что уже вложено в экземпляр игрока (core wiki/upgrades.js)
+  wikiFor: (it, member) => { const page = wikiItem(it.id); return page ? wikiUpgrades(page, wikiUpCtx(), { own: it, member }) : null; } };
 // Расчёты разделов — общие для сайта (/api/*) и для /v1: те же зависимости, один кэш
 const textRefsOf = text => enrichGuide({ status: 'ok', sections: [{ kind: 'text', text }] }, { items: neu.items, constants: neu.constants, price: priceOf }).refs;
 const calendar = createCalendar({ textRefs: textRefsOf });
@@ -304,6 +306,9 @@ const minionDeps = m => {
   return { items: neu.items, constants: neu.constants, price: priceOf, npcSell: id => npcPrices.get(id) || 0, name: id => itemName(id), owned: id => owned.has(id), collections: analyzeCollections(m, { items: neu.items, full: true }) };
 };
 // Страница вики предмета (core/wiki itemPage) с живой ценой и лором на языке запроса
+function wikiUpCtx() {
+  return { constants: neu.constants, priceOf: x => buyPriceOf(x) || priceOf(x), getItem: x => { const j = neu.items.get(x); return j ? { id: x, name: j.name, lore: j.lore, rarity: null } : null; } };
+}
 function wikiItem(id) {
   // NEU пишет варианты через дефис (INK_SACK-3), справочник — через двоеточие (INK_SACK:3)
   const c = catalogJob.get(); const card = c && (catalogJob.item(id) || (/-\d+$/.test(id) ? catalogJob.item(String(id).replace(/-(\d+)$/, ':$1')) : null));
@@ -365,7 +370,7 @@ app.use('/v1', createV1({
     upgrades: async id => {
       const page = wikiItem(id);
       if (!page) return null;
-      const ctx = { constants: neu.constants, priceOf: x => buyPriceOf(x) || priceOf(x), getItem: x => { const j = neu.items.get(x); return j ? { id: x, name: j.name, lore: j.lore, rarity: null } : null; } };
+      const ctx = wikiUpCtx();
       const u = wikiUpgrades(page, ctx);
       if (!u) return null;
       if (page.kind === 'armor') {
