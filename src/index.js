@@ -316,7 +316,7 @@ function wikiItem(id) {
   const lore = (isEn() ? getLoreEn(card.id) : getLoreRu(card.id)) || null;
   return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), quote: x => quoteOf(priceIdOf(x)), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
 }
-const wealth = wealthViews({ prices, priceOf, itemName });
+const wealth = wealthViews({ prices, priceOf, itemName, constants: () => neu.constants });
 const GUEST = { member: { guest: true, inv: {} }, analysis: {} };
 // /v1: куски разделов из разбора (как /api/part/:name), под понятными именами
 const V1_PARTS = { gear: 'gear', progress: 'extras', pets: 'petScore', map: 'map' };
@@ -1131,7 +1131,7 @@ mountMinionRoutes(app, { getView: req => req.sbView(), deps: minionDeps });
 mountObtainRoutes(app, { getMember: async req => (await req.sbView().catch(() => null))?.member || null, neu, prices, getCollections: () => moneyMod.craftCollections });
 mountItemUpgradeRoutes(app, async req => (await req.sbView().catch(() => null))?.member || null, upgradeDeps);
 // Bank (проценты, счета), Bits (Community Shop), Maxwell (силы и Tuning): /api/bank, /api/bits, /api/maxwell
-mountWealthRoutes(app, { getMember: async req => (await req.sbView().catch(() => null))?.member || null, prices, priceOf, itemName });
+mountWealthRoutes(app, { getMember: async req => (await req.sbView().catch(() => null))?.member || null, prices, priceOf, itemName, constants: () => neu.constants });
 // «Мои лоты»: свои лоты Auction House и ставки выбранного игрока. Запрос к Hypixel — только когда вкладку открыли,
 // не чаще раза в 3 минуты на игрока (core/src/player-auctions.js); ордера Bazaar Hypixel API не отдаёт
 const playerAuctions = createPlayerAuctions();

@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createAccountStore } from '../src/account-store.js';
 import { createAuth } from '../src/auth.js';
+import { freePort } from './_free-port.js';
 
 async function server() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sky-account-guards-'));
@@ -19,7 +20,7 @@ async function server() {
   const first = store.bind({ id: '123456789012345678', username: 'test.one' }, { uuid: 'c'.repeat(32), name: 'SampleOne' });
   const second = store.bind({ id: '123456789012345679', username: 'test.two' }, { uuid: 'd'.repeat(32), name: 'SampleTwo' });
   const cookies = [first, second].map(account => `sb_public=${store.session(account)}`);
-  const port = 42000 + Math.floor(Math.random() * 1000), base = `http://127.0.0.1:${port}`;
+  const port = await freePort(), base = `http://127.0.0.1:${port}`;
   const stateModule = pathToFileURL(createRequire(import.meta.url).resolve('@sky-guide/core/state.js')).href;
   const bootstrap = path.join(dataDir, 'bootstrap.mjs');
   fs.writeFileSync(bootstrap, `import { state, bus } from ${JSON.stringify(stateModule)};
