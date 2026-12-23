@@ -286,7 +286,7 @@ export function createV1(d) {
       const v = await view(req, res); if (!v) return;
       if (part === 'money' && req.query.dianaBurrows != null) {
         const n = Number(req.query.dianaBurrows);
-        if (!Number.isInteger(n) || n < 1 || n > 400) return fail(res, 400, 'BAD_QUERY', 'dianaBurrows — целое число от 1 до 400');
+        if (!Number.isInteger(n) || n < 1 || n > 600) return fail(res, 400, 'BAD_QUERY', 'dianaBurrows — целое число от 1 до 600');
       }
       const sessions = part === 'money' && req.query.sessions != null ? String(req.query.sessions) : undefined;
       const bad = sessions != null && (sessions.length > 4000 || !/^[a-z0-9:.,-]+$/.test(sessions) ? 'sessions — до 100 записей «id:минуты:монеты» через запятую' : d.sessionsError?.(sessions));

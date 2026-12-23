@@ -65,7 +65,7 @@ export function mountPriceRoutes(app, { getMember = () => null, getView = null, 
     const extra = { networth: Number(out.view ? out.view.analysis?.gear?.networth?.total : await getNetworth(req)) || 0 };
     // Diana: сколько нор в час копает игрок (своё число из окна способа); без него способ остаётся ориентиром
     const burrows = Math.round(num(req.query.dianaBurrows, 0));
-    if (burrows > 0 && burrows <= 400) extra.dianaBurrows = burrows;
+    if (burrows > 0 && burrows <= 600) extra.dianaBurrows = burrows;
     // свои сессии игрока из его браузера (?sessions=id:минуты:монеты,…): на сервере не храним
     const sessions = money.parseSessionsQuery?.(String(req.query.sessions || '')) || [];
     if (sessions.length) extra.sessions = sessions;

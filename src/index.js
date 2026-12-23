@@ -417,9 +417,9 @@ app.use('/v1', createV1({
   sessionsError: s => moneyMod.sessionsQueryError?.(s) ?? null,
   money: (v, q = {}) => {
     const extra = { networth: Number(v.analysis?.gear?.networth?.total) || 0 };
-    // ?dianaBurrows — своё число нор в час (1–400), как у /api/market/money: тогда способы считаются заново с ним
+    // ?dianaBurrows — своё число нор в час (1–600), как у /api/market/money: тогда способы считаются заново с ним
     const burrows = Math.round(Number(q.dianaBurrows) || 0);
-    if (burrows > 0 && burrows <= 400) extra.dianaBurrows = burrows;
+    if (burrows > 0 && burrows <= 600) extra.dianaBurrows = burrows;
     // ?sessions — свои сессии игрока «id:минуты:монеты,…» (суммы за 30 дней из его браузера): способы считаются по ним
     const sessions = moneyMod.parseSessionsQuery?.(q.sessions) || [];
     if (sessions.length) extra.sessions = sessions;
