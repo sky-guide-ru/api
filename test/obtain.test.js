@@ -58,11 +58,11 @@ test('крафт: требование, дерево ингредиентов и
 });
 
 test('требование проверяется по профилю игрока', () => {
-  const member = { unlockedCollTiers: ['STRING_3'], collections: { STRING: 4000 } };
+  const member = { unlockedCollTiers: ['STRING_3'], collections: { STRING: 400 } };
   const collections = new Map([['string', { id: 'STRING', tiers: [50, 100, 250, 1000, 2500] }]]);
   const m = buildObtainGuide('GRAPPLING_HOOK', ctx({ member, collections })).methods.find(x => x.kind === 'craft');
   assert.equal(m.req.ok, false);
-  assert.match(m.req.have, /String III \(4\s000 из 1\s000 шт\.\)/);
+  assert.match(m.req.have, /String III \(400 из 1\s000 шт\.\)/);
   const m2 = buildObtainGuide('GRAPPLING_HOOK', ctx({ member: { ...member, unlockedCollTiers: ['STRING_5'] }, collections })).methods.find(x => x.kind === 'craft');
   assert.equal(m2.req.ok, true);
 });
