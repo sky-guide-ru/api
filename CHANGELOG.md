@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: core 0.5.126 — выключенные перки HotM не входят в доход, учтены бонусы вещей с условием. / EN: core 0.5.126 — disabled HotM perks no longer count in income; conditional gear bonuses are included.
 - RU: core 0.5.124 — холод Glacite Tunnels в доходе с добычи по Cold Resistance; в профиле `reaperPeppers`. / EN: core 0.5.124 — Glacite Tunnels Cold counts in mining income by Cold Resistance; `reaperPeppers` in the profile.
 - RU: core 0.5.123 — доход с Pests, добычи и темп Dungeons по условиям игрока; в профиле `dungeons.recentRuns` (этаж и время недавних заходов, без участников). / EN: core 0.5.123 — Pests, mining and Dungeon pace follow the player's own conditions; `dungeons.recentRuns` in the profile (floor and time of recent runs, no party members).
 - RU: core 0.5.120 — доход с урожая по Farming Fortune каждой культуры; в `/api/money` у культур нет `wasFortune` и `wasPerHour`. / EN: core 0.5.120 — harvest income uses each crop's Farming Fortune; crops no longer carry `wasFortune` and `wasPerHour`.
