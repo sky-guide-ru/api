@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createAccountStore } from '../src/account-store.js';
+import { freePort } from './_free-port.js';
 
 for (const hidden of [false, true]) test(`real server checks UUID before granting public profile access (hidden=${hidden})`, { timeout: 60_000 }, async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sky-account-access-'));
@@ -17,7 +18,7 @@ for (const hidden of [false, true]) test(`real server checks UUID before grantin
   const store = createAccountStore({ file: path.join(dataDir, 'public-accounts.json') });
   const wrong = store.bind({ id: '123456789012345678', username: 'test.user' }, { uuid: 'c'.repeat(32), name: 'Steve' });
   const cookie = `sb_public=${store.session(wrong)}`;
-  const port = 41000 + Math.floor(Math.random() * 1000), base = `http://127.0.0.1:${port}`;
+  const port = await freePort(), base = `http://127.0.0.1:${port}`;
   const bootstrap = path.join(dataDir, 'bootstrap.mjs');
   const stateModule = pathToFileURL(createRequire(import.meta.url).resolve('@sky-guide/core/state.js')).href;
   fs.writeFileSync(bootstrap, `import { state } from ${JSON.stringify(stateModule)};

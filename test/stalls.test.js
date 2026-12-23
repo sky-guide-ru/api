@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createStalls, routeOf } from '@sky-guide/core/lib/stalls.js';
+import { freePort } from './_free-port.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -52,7 +53,7 @@ test('без тяжёлой работы замираний нет', async () =>
 });
 
 test('нагрузка: пока три посетителя открывают разделы, /api/version отвечает быстро', { timeout: 90_000 }, async () => {
-  const port = 41000 + Math.floor(Math.random() * 900);
+  const port = await freePort();
   const child = spawn(process.execPath, ['src/index.js'], { cwd: root, env: { ...process.env, PORT: String(port), HYPIXEL_API_KEY: '', PRICE_BACKFILL: '0', WIKI_WATCH: '0', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'sb-load-')) }, stdio: ['ignore', 'pipe', 'pipe'] });
   try {
     let out = '';

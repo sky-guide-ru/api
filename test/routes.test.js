@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './_free-port.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOC = path.join(root, 'docs', 'routes.md');
@@ -22,7 +23,7 @@ async function liveRoutes() {
   fs.mkdirSync(web);
   fs.writeFileSync(path.join(web, 'index.html'), '<!doctype html><script type="module" src="/assets/index-x.js"></script>');
   const out = path.join(tmp, 'routes.json');
-  const port = 39000 + Math.floor(Math.random() * 900);
+  const port = await freePort();
   const child = spawn(process.execPath, ['--import', './test/_routes-hook.mjs', 'src/index.js'], {
     cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, PORT: String(port), ROUTES_OUT: out, HYPIXEL_API_KEY: '', ANTHROPIC_API_KEY: '', PRICE_BACKFILL: '0', DATA_DIR: path.join(tmp, 'data'), WEB_DIST: web },

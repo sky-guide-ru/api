@@ -7,11 +7,12 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './_free-port.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('server/index.js запускается и слушает порт', { timeout: 60_000 }, async () => {
-  const port = 39000 + Math.floor(Math.random() * 900);
+  const port = await freePort();
   const child = spawn(process.execPath, ['src/index.js'], { cwd: root, env: { ...process.env, PORT: String(port), HYPIXEL_API_KEY: '', PRICE_BACKFILL: '0', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'sb-start-')) }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   const ok = await new Promise(resolve => {
