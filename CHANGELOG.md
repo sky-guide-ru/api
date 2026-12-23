@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: core 0.5.119 — Diana считается по модели нор, Nucleus отделяет удачу; `dianaBurrows` до 600 (было 400). / EN: core 0.5.119 — Diana uses the burrow model, Nucleus separates luck; `dianaBurrows` up to 600 (was 400).
 - RU: core 0.5.118 — Magic Find множит весь дроп с мобов, доход Wolf Slayer считается; у дропа на странице моба `noMf`, в личном слое вики `mf.slayers`. / EN: core 0.5.118 — Magic Find multiplies all mob drops, Wolf Slayer income works; mob page drops have `noMf`, the personal wiki layer has `mf.slayers`.
 - RU: core 0.5.115 — новость и перевод о карточке профиля. / EN: core 0.5.115 — news entry about the share card fix.
 - RU: core 0.5.114 — новость и перевод о простом графике цен. / EN: core 0.5.114 — news entry and translation for the simpler price chart.
