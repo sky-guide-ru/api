@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: core 0.5.115 — новость и перевод о карточке профиля. / EN: core 0.5.115 — news entry about the share card fix.
 - RU: core 0.5.114 — новость и перевод о простом графике цен. / EN: core 0.5.114 — news entry and translation for the simpler price chart.
 - RU: core 0.5.112 — тир и количество коллекций считаются по всему коопу, в «Как получить» нет «0 из 100» у открытого тира. / EN: core 0.5.112 — collection tiers and amounts count the whole co-op; no “0 of 100” next to an unlocked tier.
 - RU: core 0.5.95. Hypixel — только по действию человека (правила Hypixel): убран переключатель автоопроса (`/api/admin/hypixel-poll`, `createAutoPoll`; `data/hypixel-poll.json` больше не читается); `/api/compare` спрашивает Hypixel только с `X-SB-Open` (перечитывание по таймеру — кэш); бот, анкета и коннектор берут профиль как открытие (`playerView` → `open: true`); сырые ответы чужих игроков на диске живут сутки (`expire` у `hypixel-cache`); ИИ-советчик не отправляет чужой профиль сам — только кнопкой ↻. Сторож — `test/hypixel-policy.test.js`. / EN: core 0.5.95. Hypixel is queried only on a person's action: auto-poll switch removed, compare refresh is cache-only, raw profiles of other players kept for 24 h, the AI advisor no longer sends other players' profiles on its own.
