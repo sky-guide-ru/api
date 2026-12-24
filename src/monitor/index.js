@@ -20,6 +20,17 @@ export const JANK_EDGES = [200, 300, 500, 1000, 2000]; // мс; первая к�
 // в файлах дней до 24.12.2026 — его читаем, но не пишем
 const emptyJankDev = () => ({ secs: 0, n: 0, ms: 0, reports: 0, worst: JANK_EDGES.map(() => 0).concat(0), sections: {} });
 const emptyJank = () => ({ mobile: emptyJankDev(), desktop: emptyJankDev(), sections: {} });
+// Подробности подвисаний — сайт присылает их с 24.12.2026 (web telemetry.js), владелец одобрил список 24.12.2026:
+// вкладка раздела («guides/hunting»), что было перед подвисанием, сколько длилось каждое, мощность устройства
+// одним словом, версия сайта, облегчённый режим. «Один посетитель или многие» сервер считает сам по хешу дня
+export const JANK_CAUSES = ['load', 'nav', 'input', 'data', 'other']; // открытие сайта, переход, нажатие, фоновое обновление, ничего
+export const JANK_DUR = [200, 500, 1000]; // мс: каждое подвисание — до 0,2 / 0,5 / 1 с / дольше
+const JANK_POWER = ['weak', 'mid', 'strong'];
+// Разделы, у которых есть постоянные вкладки (web telemetrySection.js TABS), гайды и «Мои лоты» Рынка. У остальных
+// во второй части адреса — ники (Сравнение), поиск и id предметов (Вики): там пишется только раздел
+const JANK_TAB_SECTIONS = new Set(['roadmap', 'stash', 'money', 'museum', 'news', 'top', 'guides', 'market']);
+const MAX_TALLY = 20_000; // скольких посетителей за сутки помним по хешу для «один или многие»
+const MAX_BUILDS = 20; // разных версий сайта за день: старые вкладки живут долго, но версию может прислать кто угодно
 const MOBILE_UA = /Mobi|Android|iPhone|iPad|iPod/i;
 const MAX_KEYS = 100; // потолок разных меток utm за день: адрес с метками может придумать кто угодно
 
@@ -118,8 +129,14 @@ const nickCount = d => (typeof d.nicksN === 'number' ? d.nicksN : Object.keys(d.
 const sumArr = (list, f) => list.reduce((acc, d) => f(d).map((v, i) => (acc[i] || 0) + v), []);
 
 const addSections = (acc, map) => { for (const [k, r] of Object.entries(map || {})) { if (!Array.isArray(r)) continue; acc[k] ||= [0, 0]; acc[k][0] += Number(r[0]) || 0; acc[k][1] += Number(r[1]) || 0; } return acc; };
+const addRows = (acc, map, width) => { for (const [k, r] of Object.entries(map || {})) { if (!Array.isArray(r)) continue; const a = (acc[k] ||= Array(width).fill(0)); for (let i = 0; i < width; i++) a[i] += Number(r[i]) || 0; } return acc; };
+const perMinute = (n, secs) => (secs ? Math.round(n / secs * 600) / 10 : null);
+// Раздел или вкладка в списке: хотя бы 5 минут — или минута и 10 подвисаний: у телефона минут мало, и раздел,
+// где он подвисает без конца, не должен пропадать из списка
+const enough = (secs, n) => secs >= 300 || (secs >= 60 && n >= 10);
 
-/** Подвисания за период: на ПК и телефоне — подвисаний в минуту, доля открытий раздела с подвисанием дольше 0,5 с, разделы */
+/** Подвисания за период: на ПК и телефоне — подвисаний в минуту, доля открытий раздела с подвисанием дольше 0,5 с, разделы;
+ *  с 24.12.2026 ещё вкладки, причины, длительности, мощность, версии, облегчённый режим и «один посетитель или многие» */
 function sumJank(list) {
   const out = {};
   for (const dev of ['mobile', 'desktop']) {
@@ -127,12 +144,34 @@ function sumJank(list) {
     const secs = ds.reduce((a, d) => a + d.secs, 0), n = ds.reduce((a, d) => a + d.n, 0), reports = ds.reduce((a, d) => a + d.reports, 0);
     const worst = ds.reduce((acc, d) => d.worst.map((v, i) => (acc[i] || 0) + v), []);
     const over500 = worst.slice(JANK_EDGES.indexOf(500) + 1).reduce((a, b) => a + b, 0);
-    // Разделы этого устройства: [раздел, в минуту, минут, подвисаний]. Хотя бы 5 минут — или минута и 10 подвисаний:
-    // у телефона минут мало, и раздел, где он подвисает без конца, не должен пропадать из списка
+    // Разделы этого устройства: [раздел, в минуту, минут, подвисаний]
     const own = ds.reduce((acc, d) => addSections(acc, d.sections), {});
-    const sections = Object.entries(own).filter(([, [s, c]]) => s >= 300 || (s >= 60 && c >= 10))
-      .map(([k, [s, c]]) => [k, Math.round(c / s * 600) / 10, Math.round(s / 60), c]).sort((a, b) => b[1] - a[1] || b[3] - a[3]).slice(0, 8);
-    out[dev] = { minutes: Math.round(secs / 60), n, perMin: secs ? Math.round(n / secs * 600) / 10 : null, avgMs: n ? Math.round(ds.reduce((a, d) => a + d.ms, 0) / n) : null, reports, over500, sections };
+    const sections = Object.entries(own).filter(([, [s, c]]) => enough(s, c))
+      .map(([k, [s, c]]) => [k, perMinute(c, s), Math.round(s / 60), c]).sort((a, b) => b[1] - a[1] || b[3] - a[3]).slice(0, 8);
+    // Вкладки: [«guides/hunting», в минуту, минут, подвисаний, чаще всего перед подвисанием, доля этого в %]
+    const subRows = ds.reduce((acc, d) => addRows(acc, d.subs, 3 + JANK_CAUSES.length), {});
+    const subs = Object.entries(subRows).filter(([, r]) => enough(r[0], r[1])).map(([k, r]) => {
+      const c = r.slice(3), i = c.indexOf(Math.max(...c));
+      return [k, perMinute(r[1], r[0]), Math.round(r[0] / 60), r[1], r[1] && c[i] ? JANK_CAUSES[i] : null, r[1] ? Math.round(c[i] / r[1] * 100) : 0];
+    }).sort((a, b) => b[1] - a[1] || b[3] - a[3]).slice(0, 10);
+    // Что было перед подвисанием и сколько длилось — число подвисаний
+    const causes = Object.fromEntries(JANK_CAUSES.map((k, i) => [k, ds.reduce((a, d) => a + (Number(d.cause?.[i]) || 0), 0)]));
+    const dur = JANK_DUR.concat(0).map((_, i) => ds.reduce((a, d) => a + (Number(d.dur?.[i]) || 0), 0));
+    // Мощность, версия сайта, облегчённый режим: [значение, в минуту, минут, подвисаний]
+    const rated = f => Object.entries(ds.reduce((acc, d) => addSections(acc, f(d)), {})).map(([k, [s, c]]) => [k, perMinute(c, s), Math.round(s / 60), c]);
+    const power = rated(d => d.power).sort((a, b) => JANK_POWER.indexOf(a[0]) - JANK_POWER.indexOf(b[0]));
+    const builds = rated(d => d.builds).sort((a, b) => b[2] - a[2] || b[3] - a[3]).slice(0, 6);
+    const lite = rated(d => d.lite).sort((a, b) => (a[0] === b[0] ? 0 : a[0] === 'on' ? -1 : 1));
+    // Один посетитель или многие: по дням (связать посетителей разных дней нельзя) — сколько прислали замер, у скольких
+    // были подвисания, сколько подвисаний у самого подвисающего за свой день и его доля
+    const vd = ds.filter(d => d.vis);
+    const vis = vd.length ? {
+      all: vd.reduce((a, d) => a + (d.vis.all || 0), 0), hit: vd.reduce((a, d) => a + (d.vis.hit || 0), 0),
+      topN: vd.reduce((a, d) => a + (d.vis.top?.[1] || 0), 0), topMin: Math.round(vd.reduce((a, d) => a + (d.vis.top?.[0] || 0), 0) / 60), days: vd.length,
+    } : null;
+    if (vis) { const nv = vd.reduce((a, d) => a + d.n, 0); vis.topShare = nv ? Math.round(vis.topN / nv * 100) : 0; }
+    out[dev] = { minutes: Math.round(secs / 60), n, perMin: perMinute(n, secs), avgMs: n ? Math.round(ds.reduce((a, d) => a + d.ms, 0) / n) : null, reports, over500, sections,
+      subs, causes, dur, power, builds, lite, vis };
   }
   // Общий список ПК и телефона (старые дни хранили только его): раздел открыт хотя бы 10 минут в сумме
   const secs = {};
@@ -147,6 +186,7 @@ export function createMonitor({
   apis = () => null, ai = () => null, deployLog = () => ({ events: [] }), siteUrl = '',
   excludedNick = () => false, uptimeStart = clock(),
   notify = null, digestExtra = () => [], hypixelKey = () => null,
+  guideIds = () => null, // id гайдов (core GUIDES): вкладка подвисаний «guides/…» — только настоящий гайд
 } = {}) {
   // notify: { enabled, send({ title, text, kind }) } — Discord (monitor/discord.js); без него — только почта.
   // Лимит ИИ-советчика — не сбой сайта, в Discord его не шлём
@@ -185,6 +225,11 @@ export function createMonitor({
   let seen = new Set(seenFile.day === today ? seenFile.h || [] : []);
   // Ники за сегодня — только хешами с солью дня (чтобы не посчитать один ник дважды), сами ники не пишутся
   let nickSeen = new Set(seenFile.day === today ? seenFile.n || [] : []);
+  // Подвисания посетителя за сегодня — по тому же хешу с солью дня: [секунд, подвисаний]. Только чтобы понять,
+  // один посетитель подвисает или многие; в файл дня идут итоги без хешей, в новый день всё стирается
+  let jankSeen = new Map(seenFile.day === today && seenFile.j && typeof seenFile.j === 'object' && !Array.isArray(seenFile.j)
+    ? Object.entries(seenFile.j).filter(([h, v]) => /^[0-9a-f]{16}$/.test(h) && Array.isArray(v)).slice(0, MAX_TALLY).map(([h, v]) => [h, [Math.max(0, Number(v[0]) || 0), Math.max(0, Number(v[1]) || 0)]])
+    : []);
   const groups = new Map(Object.entries(read(path.join(dir, 'errors.json'), {})));
   const alerts = { sent: {}, log: [], lastDeployAt: 0, digestDay: null, digestTriedAt: 0, ...read(path.join(dir, 'alerts.json'), {}) };
   if (!alerts.lastDeployAt) alerts.lastDeployAt = clock() - 10 * MIN; // падение прямо перед включением учёта тоже заметим
@@ -195,7 +240,7 @@ export function createMonitor({
     const k = dayKey(clock(), tz);
     if (k === today) return;
     flush();
-    today = k; salt = daySalt(k); cur = emptyDay(k); seen = new Set(); nickSeen = new Set(); dirty = true;
+    today = k; salt = daySalt(k); cur = emptyDay(k); seen = new Set(); nickSeen = new Set(); jankSeen = new Map(); dirty = true;
     // Старше 90 дней — удалить
     try {
       const cutoff = dayKey(clock() - KEEP_DAYS * DAY, tz);
@@ -207,7 +252,7 @@ export function createMonitor({
     if (!dirty) return;
     dirty = false;
     write(path.join(daysDir, `${today}.json`), cur);
-    write(path.join(dir, 'today-seen.json'), { day: today, h: [...seen], n: [...nickSeen] });
+    write(path.join(dir, 'today-seen.json'), { day: today, h: [...seen], n: [...nickSeen], j: Object.fromEntries(jankSeen) });
     write(path.join(dir, 'errors.json'), Object.fromEntries(groups));
     write(path.join(dir, 'alerts.json'), alerts);
   }
@@ -260,32 +305,93 @@ export function createMonitor({
     return true;
   }
 
-  /** Подвисания из браузера: { раздел: [секунд открыт, подвисаний, самое долгое мс, всего мс] }. Владелец, боты и «Не отслеживать» не считаются */
-  function jank(rows, who) {
+  const int = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)));
+  // Секунды — до получаса за запись (браузер шлёт не реже раза в 5 минут), подвисаний — до 300
+  const jankRow = r => {
+    const secs = int(r[0], 1800), n = int(r[1], 300);
+    const worst = n ? int(r[2], 60_000) : 0;
+    return { secs, n, worst, ms: n ? Math.min(n * 60_000, Math.max(worst, int(r[3], 1e9))) : 0 };
+  };
+  // Части подвисаний строки (причины, длительности): каждое подвисание не больше одного раза
+  const split = (vals, n) => { let left = n; return vals.map(v => { const x = Math.min(left, int(v, 300)); left -= x; return x; }); };
+
+  /** Вкладка подвисаний «раздел/вкладка». Сайт присылает только постоянные названия вкладок и id гайдов (web
+   *  telemetrySection.js); здесь — ещё раз: гайд — только настоящий, вкладка — короткое слово из латинских букв,
+   *  иначе — один раздел. Адрес /api/t открыт всем, поэтому и потолок разных вкладок за день */
+  function jankSubKey(k) {
+    const [sec, sub, more] = String(k).split('/');
+    if (!/^[a-z0-9-]{1,24}$/.test(sec || '')) return 'other';
+    if (sub == null || more != null || !JANK_TAB_SECTIONS.has(sec)) return sec;
+    if (sec === 'guides') { const ids = guideIds(); return (ids ? ids.has(sub) : /^[a-z][a-z0-9-]{1,39}$/.test(sub)) ? `guides/${sub}` : 'guides'; }
+    if (sec === 'market') return sub === 'mine' ? 'market/mine' : 'market'; // у Рынка во второй части — id предметов
+    return /^[a-z]{2,12}$/.test(sub) ? `${sec}/${sub}` : sec;
+  }
+
+  /** Версия сайта: коммит web (7 знаков) и версия core — как в подвале сайта */
+  const buildKey = (b, c) => (/^[0-9a-f]{7}$/.test(String(b || '')) ? `${b}${/^\d{1,3}\.\d{1,3}\.\d{1,4}$/.test(String(c || '')) ? ` · core ${c}` : ''}` : null);
+
+  /**
+   * Подвисания из браузера. rows — по разделам: { раздел: [секунд открыт, подвисаний, самое долгое мс, всего мс] }.
+   * more — подробности (сайт с 24.12.2026): x — по вкладкам { «guides/hunting»: [секунд, подвисаний, самое долгое мс,
+   * всего мс, причины ×5 (JANK_CAUSES), длительности ×4 (JANK_DUR и дольше)] }, pw — мощность устройства одним словом,
+   * b и c — версия сайта, lt — облегчённый режим (1/0). Владелец, боты и «Не отслеживать» не считаются
+   */
+  function jank(rows, who, more = {}) {
     rotate();
     if (who.owner || BOT_UA.test(who.ua || '') || !rows || typeof rows !== 'object') return false;
     const dev = MOBILE_UA.test(who.ua || '') ? 'mobile' : 'desktop';
     cur.jank ||= emptyJank();
     const d = cur.jank[dev];
-    let any = false;
+    let any = false, secsAll = 0, nAll = 0;
     for (const [p, r] of Object.entries(rows).slice(0, 30)) {
       if (!Array.isArray(r)) continue;
-      // Секунды — до получаса за запись (браузер шлёт не реже раза в 5 минут), подвисаний — до 300
-      const secs = Math.min(1800, Math.max(0, Math.round(Number(r[0]) || 0)));
-      const n = Math.min(300, Math.max(0, Math.round(Number(r[1]) || 0)));
-      const worst = n ? Math.min(60_000, Math.max(0, Math.round(Number(r[2]) || 0))) : 0;
-      const ms = n ? Math.min(n * 60_000, Math.max(worst, Math.round(Number(r[3]) || 0))) : 0;
+      const { secs, n, worst, ms } = jankRow(r);
       if (!secs && !n) continue;
       const sec = /^[a-z0-9-]{1,24}$/.test(p) ? p : 'other';
       d.secs += secs; d.n += n; d.ms += ms; d.reports++;
+      secsAll += secs; nAll += n;
       if (n) { const i = JANK_EDGES.findIndex(e => worst <= e); d.worst[i < 0 ? JANK_EDGES.length : i]++; }
       const own = d.sections ||= {}; // файл дня до 24.12.2026: разделов у устройства ещё нет
       const sr = own[sec] || (Object.keys(own).length < MAX_KEYS ? (own[sec] = [0, 0]) : null);
       if (sr) { sr[0] += secs; sr[1] += n; }
       any = true;
     }
-    if (any) dirty = true;
-    return any;
+    if (!any) return false;
+    // Вкладки, причины, длительности
+    if (more.x && typeof more.x === 'object' && !Array.isArray(more.x)) {
+      const subs = d.subs ||= {};
+      const cause = d.cause ||= JANK_CAUSES.map(() => 0), dur = d.dur ||= JANK_DUR.map(() => 0).concat(0);
+      for (const [k, r] of Object.entries(more.x).slice(0, 30)) {
+        if (!Array.isArray(r)) continue;
+        const { secs, n, ms } = jankRow(r);
+        if (!secs && !n) continue;
+        const c = split(r.slice(4, 4 + JANK_CAUSES.length), n), t = split(r.slice(4 + JANK_CAUSES.length, 4 + JANK_CAUSES.length + JANK_DUR.length + 1), n);
+        const key = jankSubKey(k);
+        const sr = subs[key] || (Object.keys(subs).length < MAX_KEYS ? (subs[key] = Array(3 + JANK_CAUSES.length).fill(0)) : null);
+        if (sr) { sr[0] += secs; sr[1] += n; sr[2] += ms; c.forEach((v, i) => { sr[3 + i] += v; }); }
+        c.forEach((v, i) => { cause[i] += v; });
+        t.forEach((v, i) => { dur[i] += v; });
+      }
+    }
+    // Мощность устройства, версия сайта, облегчённый режим: [секунд, подвисаний] за всю запись
+    const tally = (map, k, max = Infinity) => { const r = map[k] || (Object.keys(map).length < max ? (map[k] = [0, 0]) : null); if (r) { r[0] += secsAll; r[1] += nAll; } };
+    if (JANK_POWER.includes(more.pw)) tally(d.power ||= {}, more.pw);
+    const b = buildKey(more.b, more.c);
+    if (b) tally(d.builds ||= {}, b, MAX_BUILDS);
+    if (more.lt === 0 || more.lt === 1) tally(d.lite ||= {}, more.lt ? 'on' : 'off');
+    // Один посетитель или многие: подвисания посетителя за сутки по хешу дня; в файл дня — только итоги
+    const v = d.vis ||= { all: 0, hit: 0, top: [0, 0] };
+    const h = visitorHash(who.ip, who.ua);
+    let mine = jankSeen.get(h);
+    if (!mine && jankSeen.size < MAX_TALLY) { mine = [0, 0]; jankSeen.set(h, mine); v.all++; }
+    if (mine) {
+      const had = mine[1] > 0;
+      mine[0] += secsAll; mine[1] += nAll;
+      if (!had && mine[1] > 0) v.hit++;
+      if (mine[1] > 0 && mine[1] >= v.top[1]) v.top = [mine[0], mine[1]];
+    }
+    dirty = true;
+    return true;
   }
 
   /** Открыли ник: считаем, сколько разных ников открыли за день. Владелец, его кооп, друзья и скрытые не считаются */
@@ -501,13 +607,29 @@ export function createMonitor({
   const ru = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const sec = ms => (ms == null ? '—' : ms >= 10_000 ? 'дольше 7 с' : `до ${(ms / 1000).toFixed(1).replace('.', ',')} с`);
   const diff = (a, b) => (!b ? '' : ` (неделю назад ${ru(b)}, ${a >= b ? '+' : ''}${Math.round((a - b) / b * 100)}%)`);
-  // «ПК 0.3 (roadmap 0.5), телефон 4.7 (roadmap 6.1, guides 3)»: разделы — у каждого устройства свои.
-  // День до 24.12.2026 знает только общий список — он идёт отдельно и так и подписан
+  // «ПК 0.3 (roadmap 0.5), телефон 4.7 (roadmap/steps 6.1, guides/hunting 3)»: разделы — у каждого устройства свои,
+  // с 24.12.2026 — с вкладкой. День до 24.12.2026 знает только общий список — он идёт отдельно и так и подписан
   const jankLine = j => {
-    const dev = (k, name) => { const x = j[k]; const top = (x.sections || []).slice(0, 3).map(([s, v]) => `${s} ${v}`).join(', '); return `${name} ${x.perMin ?? '—'}${top ? ` (${top})` : ''}`; };
+    const dev = (k, name) => {
+      const x = j[k], list = x.subs?.length ? x.subs : x.sections || [];
+      const top = list.slice(0, 3).map(([s, v]) => `${s} ${v}`).join(', ');
+      return `${name} ${x.perMin ?? '—'}${top ? ` (${top})` : ''}`;
+    };
     const own = j.desktop.sections?.length || j.mobile.sections?.length;
     return `${dev('desktop', 'ПК')}, ${dev('mobile', 'телефон')}${!own && j.sections.length ? ` · чаще всего (ПК и телефон вместе): ${j.sections.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}`;
   };
+  const CAUSE_RU = { load: 'открытие сайта', nav: 'переход', input: 'нажатие', data: 'фоновое обновление', other: 'без действия' };
+  // «  телефон: перед подвисанием — фоновое обновление 60%, переход 25%; у одного посетителя 62% (с подвисаниями 3); слабые устройства 8.1 в минуту»
+  const jankMore = j => [['desktop', 'ПК'], ['mobile', 'телефон']].map(([k, name]) => {
+    const x = j[k], parts = [];
+    const total = Object.values(x.causes || {}).reduce((a, b) => a + b, 0);
+    if (total) parts.push(`перед подвисанием — ${Object.entries(x.causes).filter(([, v]) => v).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([c, v]) => `${CAUSE_RU[c]} ${Math.round(v / total * 100)}%`).join(', ')}`);
+    if (x.vis?.hit === 1) parts.push('все у одного посетителя');
+    else if (x.vis?.hit > 1) parts.push(`у одного посетителя ${x.vis.topShare}% (с подвисаниями ${x.vis.hit})`);
+    const weak = (x.power || []).find(r => r[0] === 'weak');
+    if (weak && weak[2] >= 5) parts.push(`слабые устройства ${weak[1]} в минуту`);
+    return parts.length ? `  ${name}: ${parts.join('; ')}` : null;
+  }).filter(Boolean);
 
   /** Текст ежедневной сводки за вчера */
   function digestText() {
@@ -530,6 +652,7 @@ export function createMonitor({
       `С телефона: ${s.visitors ? Math.round(s.devices.mobile / s.visitors * 100) : 0}% · вошедших: ${s.who.user}`,
       `Загрузка (у половины): ПК ${sec(s.load.desktop.p50)}, телефон ${sec(s.load.mobile.p50)}`,
       (s.jank.desktop.minutes || s.jank.mobile.minutes) ? `Подвисания дольше 0,1 с (в минуту): ${jankLine(s.jank)}` : null,
+      ...(s.jank.desktop.minutes || s.jank.mobile.minutes ? jankMore(s.jank) : []),
       s.sections.length ? `Разделы: ${s.sections.slice(0, 6).map(([k, v]) => `${k} ${v}`).join(', ')}` : null,
       `Версия сайта: русская ${s.langs.ru}, английская ${s.langs.en}`,
       s.countries.length ? `Страны: ${s.countries.slice(0, 6).map(([k, v]) => `${k} ${v}`).join(', ')}` : null,
@@ -563,7 +686,8 @@ export function createMonitor({
 
 /**
  * Приём событий из браузера: POST /api/t, тело — текст с JSON (так работает navigator.sendBeacon).
- * { t: 'view', p: 'money', r: referrer, u: '?utm_source=…', ms, g: 1, l: 'ru' } или { t: 'err', m, s, p, k, b } или массив до 10 событий.
+ * { t: 'view', p: 'money', r: referrer, u: '?utm_source=…', ms, g: 1, l: 'ru' } или { t: 'err', m, s, p, k, b }
+ * или { t: 'jank', s, x, pw, b, c, lt } (подвисания, см. jank) или массив до 10 событий.
  */
 export function beaconHandler(monitor, { clientIp, isOwner, build = () => '', country = () => '' }) {
   const hits = new Map(); // ip → [время]
@@ -587,7 +711,7 @@ export function beaconHandler(monitor, { clientIp, isOwner, build = () => '', co
     }
     for (const e of events) {
       if (e.t === 'view') monitor.view({ section: String(e.p || ''), ref: typeof e.r === 'string' ? e.r.slice(0, 300) : '', ms: e.ms, dnt: !!e.dnt, lang: e.l === 'en' ? 'en' : 'ru', utm: typeof e.u === 'string' ? e.u.slice(0, 500) : '' }, { ...who, guest: !!e.g });
-      else if (e.t === 'jank' && !e.dnt) monitor.jank(e.s, who);
+      else if (e.t === 'jank' && !e.dnt) monitor.jank(e.s, who, { x: e.x, pw: e.pw, b: e.b, c: e.c, lt: e.lt });
       else if (e.t === 'err') monitor.clientError({ msg: String(e.m || '').slice(0, 500), stack: String(e.s || '').slice(0, 3000), section: String(e.p || '').slice(0, 24), kind: e.k, build: build() }, who);
     }
   };

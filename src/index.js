@@ -262,6 +262,8 @@ const monitor = createMonitor({
   excludedNick: (n, uuid) => excludedFromStats({ name: n, uuid }),
   notify: discordAlerts,
   hypixelKey: () => hypixelKey.info(),
+  // Подвисания по вкладкам: «guides/…» — только настоящие гайды
+  guideIds: (ids => () => ids)(new Set(GUIDE_LIST.map(g => g.id))),
 });
 app.use(monitor.track5xx);
 // Скорость и нагрузка по часам: время ответа каждого адреса, кэш профилей, расход ключа Hypixel, CPU, память, диск, вес сайта

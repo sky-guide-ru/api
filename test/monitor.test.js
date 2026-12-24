@@ -395,3 +395,112 @@ test('один день по клику на столбик: весь блок �
   assert.equal(last.hours.length, 24);
   assert.ok(Array.isArray(last.countries));
 });
+
+const ANDROID = 'Mozilla/5.0 (Linux; Android 11; SM-A125F) Chrome/131 Mobile Safari';
+// Строка вкладки из браузера: [секунд, подвисаний, самое долгое, всего мс, открытие, переход, нажатие, фон, ничего, ≤0,2, ≤0,5, ≤1, дольше]
+const X = (secs, n, causes, durs, worst = 300) => [secs, n, worst, n * 200, ...causes, ...durs];
+
+test('подвисания подробно: вкладки, причины, длительности, мощность, версия, облегчённый режим', () => {
+  const { m } = make({ extra: { guideIds: () => new Set(['hunting', 'mining']) } });
+  assert.equal(m.jank({ roadmap: [240, 20, 400, 4000], guides: [120, 12, 1500, 3000] }, { ip: 'ph', ua: ANDROID }, {
+    x: { 'roadmap/steps': X(240, 20, [0, 2, 0, 18, 0], [10, 10, 0, 0]), 'guides/hunting': X(60, 10, [1, 9, 0, 0, 0], [2, 4, 2, 2], 1500),
+      'guides/steve': X(60, 2, [0, 0, 0, 0, 2], [2, 0, 0, 0]) },
+    pw: 'weak', b: '2c590cc', c: '0.5.127', lt: 1 }), true);
+  const j = m.summary().today.jank.mobile;
+  // «Шаги» плана: 5 в минуту, 90% — после фонового обновления; Hunting: 10 в минуту, 90% — после перехода.
+  // «guides/steve» — не гайд: пишется просто «Гайды», и минуты не хватило для списка
+  assert.deepEqual(j.subs, [['guides/hunting', 10, 1, 10, 'nav', 90], ['roadmap/steps', 5, 4, 20, 'data', 90]]);
+  assert.deepEqual(j.causes, { load: 1, nav: 11, input: 0, data: 18, other: 2 });
+  assert.deepEqual(j.dur, [14, 14, 2, 2]);
+  assert.deepEqual(j.power, [['weak', 5.3, 6, 32]]);
+  assert.deepEqual(j.builds, [['2c590cc · core 0.5.127', 5.3, 6, 32]]);
+  assert.deepEqual(j.lite, [['on', 5.3, 6, 32]]);
+  assert.deepEqual(j.vis, { all: 1, hit: 1, topN: 32, topMin: 6, days: 1, topShare: 100 });
+  // Старый сайт (без подробностей) по-прежнему считается: разделы, минуты, посетители
+  m.jank({ roadmap: [600, 3, 200, 450] }, { ip: 'ph2', ua: ANDROID });
+  const j2 = m.summary().today.jank.mobile;
+  assert.equal(j2.n, 35);
+  assert.deepEqual(j2.causes, j.causes);
+  assert.equal(j2.vis.all, 2);
+  assert.deepEqual(m.summary().today.jank.desktop.subs, []);
+});
+
+test('подвисания подробно: мусор и чужие данные не записываются, потолки разных вкладок и версий', () => {
+  const dir = tmp();
+  const { m } = make({ dir, extra: { guideIds: () => new Set(['hunting']) } });
+  m.jank({ roadmap: [600, 2, 300, 600] }, { ip: 'x', ua: ANDROID }, {
+    x: { '<x>/y': X(100, 0, [0, 0, 0, 0, 0], [0, 0, 0, 0]), 'roadmap/Steve_1': X(300, 1, [9, 9, 9, 9, 9], [9, 9, 9, 9]),
+      'roadmap/steps/1': X(200, 1, [0, 0, 1, 0, 0], [1, 0, 0, 0]), 'compare/steve': X(5, 0, [0, 0, 0, 0, 0], [0, 0, 0, 0]), 'guides/<b>': X(5, 0, [0, 0, 0, 0, 0], [0, 0, 0, 0]),
+      'market/hyperion': X(5, 0, [0, 0, 0, 0, 0], [0, 0, 0, 0]) },
+    pw: 'supercomputer', b: 'не версия', c: '1', lt: 5 });
+  const d = m.summary().today.jank.mobile;
+  // Ник или кривое слово во второй части — один раздел; у Сравнения вкладок нет вовсе; кривой раздел — other
+  assert.deepEqual(d.subs, [['roadmap', 0.2, 8, 2, 'load', 50]]);
+  assert.deepEqual(d.causes, { load: 1, nav: 0, input: 1, data: 0, other: 0 }, 'причин не больше подвисаний строки');
+  assert.deepEqual(d.dur, [2, 0, 0, 0]);
+  assert.deepEqual([d.power, d.builds, d.lite], [[], [], []], 'неизвестная мощность, версия и режим не пишутся');
+  m.flush();
+  const day = () => JSON.parse(fs.readFileSync(path.join(dir, 'metrics', 'days', '2026-11-23.json'), 'utf8'));
+  assert.deepEqual(Object.keys(day().jank.mobile.subs).sort(), ['compare', 'guides', 'market', 'other', 'roadmap'], 'у Рынка вкладка — только «Мои лоты»');
+  // Адрес /api/t открыт всем: разных вкладок за день — не больше 100, версий — не больше 20
+  for (let i = 0; i < 130; i++) {
+    const tab = `tab${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`;
+    m.jank({ news: [60, 0, 0, 0] }, { ip: `v${i}`, ua: UA }, { x: { [`news/${tab}`]: X(60, 0, [0, 0, 0, 0, 0], [0, 0, 0, 0]) }, b: i.toString(16).padStart(7, '0') });
+  }
+  m.flush();
+  assert.equal(Object.keys(day().jank.desktop.subs).length, 100);
+  assert.equal(Object.keys(day().jank.desktop.builds).length, 20);
+});
+
+test('подвисания: один посетитель или многие — по хешу дня; в файле дня только итоги, перезапуск помнит, новый день — нет', () => {
+  const dir = tmp();
+  const t = make({ dir });
+  for (let i = 0; i < 3; i++) t.m.jank({ roadmap: [300, 30, 400, 6000] }, { ip: '198.51.100.7', ua: ANDROID }); // один медленный телефон
+  t.m.jank({ roadmap: [600, 5, 200, 700] }, { ip: '198.51.100.8', ua: ANDROID });
+  t.m.jank({ roadmap: [600, 0, 0, 0] }, { ip: '198.51.100.9', ua: ANDROID });
+  const v = t.m.summary().today.jank.mobile.vis;
+  assert.deepEqual(v, { all: 3, hit: 2, topN: 90, topMin: 15, days: 1, topShare: 95 });
+  t.m.flush();
+  const file = fs.readFileSync(path.join(dir, 'metrics', 'days', '2026-11-23.json'), 'utf8');
+  assert.ok(!file.includes('198.51.100') && !/[0-9a-f]{16}/.test(file), 'в файле дня нет ни адресов, ни хешей');
+  const seen = fs.readFileSync(path.join(dir, 'metrics', 'today-seen.json'), 'utf8');
+  assert.ok(!seen.includes('198.51.100'), 'хеши дня — без адресов');
+  assert.equal(Object.keys(JSON.parse(seen).j).length, 3);
+  // Перезапуск в тот же день: тот же телефон дальше считается тем же посетителем
+  const t2 = make({ dir, now: t.now });
+  t2.m.jank({ roadmap: [300, 30, 400, 6000] }, { ip: '198.51.100.7', ua: ANDROID });
+  assert.deepEqual(t2.m.summary().today.jank.mobile.vis, { all: 3, hit: 2, topN: 120, topMin: 20, days: 1, topShare: 96 });
+  // Новый день: хеши прошлого дня забыты, тот же телефон — новый посетитель
+  t2.set(T0 + 24 * 3600_000);
+  t2.m.jank({ roadmap: [300, 1, 400, 400] }, { ip: '198.51.100.7', ua: ANDROID });
+  assert.deepEqual(t2.m.summary().today.jank.mobile.vis, { all: 1, hit: 1, topN: 1, topMin: 5, days: 1, topShare: 100 });
+  t2.m.flush();
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'metrics', 'today-seen.json'), 'utf8')).j).length, 1);
+  // За два дня: доля самого подвисающего посетителя дня — по сумме дней
+  assert.equal(t2.m.summary().week.jank.mobile.vis.topShare, Math.round((120 + 1) / (125 + 1) * 100));
+});
+
+test('подвисания: сводка называет вкладки, причину, долю одного посетителя и слабые устройства', () => {
+  const t = make();
+  t.m.jank({ roadmap: [600, 60, 400, 9000] }, { ip: 'a', ua: ANDROID }, { x: { 'roadmap/steps': X(600, 60, [0, 6, 0, 54, 0], [40, 20, 0, 0]) }, pw: 'weak' });
+  t.m.jank({ roadmap: [600, 2, 400, 300] }, { ip: 'b', ua: ANDROID }, { x: { 'roadmap/steps': X(600, 2, [0, 0, 2, 0, 0], [2, 0, 0, 0]) }, pw: 'strong' });
+  t.set(T0 + 24 * 3600_000);
+  t.m.summary();
+  const text = t.m.digestText();
+  assert.match(text, /Подвисания дольше 0,1 с \(в минуту\): ПК —, телефон 3\.1 \(roadmap\/steps 3\.1\)\n/);
+  assert.match(text, /\n {2}телефон: перед подвисанием — фоновое обновление 87%, переход 10%; у одного посетителя 97% \(с подвисаниями 2\); слабые устройства 6 в минуту\n/);
+  assert.ok(!/ПК: /.test(text), 'у ПК нет подвисаний — строки нет');
+});
+
+test('приём подвисаний: подробности доходят, «Не отслеживать» — нет', () => {
+  const { m } = make({ extra: { guideIds: () => new Set(['hunting']) } });
+  const h = beaconHandler(m, { clientIp: () => '203.0.113.8', isOwner: () => false });
+  const res = { status() { return this; }, end() {} };
+  const req = body => ({ body: JSON.stringify(body), headers: { 'user-agent': ANDROID, host: 'site.ru' } });
+  h(req({ t: 'jank', s: { guides: [300, 3, 300, 600] }, x: { 'guides/hunting': X(300, 3, [0, 3, 0, 0, 0], [1, 2, 0, 0]) }, pw: 'mid', b: 'abcdef1', c: '0.5.128', lt: 0 }), res);
+  h(req({ t: 'jank', dnt: 1, s: { guides: [300, 9, 300, 600] }, x: { 'guides/hunting': X(300, 9, [0, 9, 0, 0, 0], [9, 0, 0, 0]) } }), res);
+  const j = m.summary().today.jank.mobile;
+  assert.equal(j.n, 3);
+  assert.deepEqual(j.subs, [['guides/hunting', 0.6, 5, 3, 'nav', 100]]);
+  assert.deepEqual([j.power[0][0], j.builds[0][0], j.lite[0][0]], ['mid', 'abcdef1 · core 0.5.128', 'off']);
+});
