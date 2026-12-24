@@ -32,7 +32,10 @@ export function createStash(deps) {
       const roadmap = v.analysis?.roadmap || [];
       const cartIds = Object.keys((m.uuid && m.profileId && getCart(`${m.uuid}:${m.profileId}`)?.custom) || {});
       const out = cached(m, 'sell', `${d.pricesKey?.()}:${roadmap.length}:${cartIds.join(',')}`, () => {
-        const o = { ...d, roadmap, cartIds };
+        // ближайшие шаги «Что делать» по всем веткам: их вещи и материалы не советуем продать
+        let plan = [];
+        try { plan = d.planNeeds?.(v) || []; } catch { plan = []; }
+        const o = { ...d, roadmap, plan, cartIds };
         const r = analyzeSell(m, o);
         // С рынком крафт показываем, только если докупить недостающее дешевле готовой вещи
         const buy = r.market && d.buy ? id => d.buy(marketId(id)) || d.buy(id) : null;
