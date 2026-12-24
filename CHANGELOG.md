@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: «Справочник» владельцу — одинаковые правки группой (`watch.groups`, нужен core 0.5.128 `groupKey`, без него `null`) и одно решение на много правок `POST /api/admin/catalog/review-batch/:act` `{ keys }`: справочник пишется на диск один раз, неизвестный ключ — отказ целиком. / EN: owner «Catalog» — identical changes grouped (`watch.groups`, needs core 0.5.128 `groupKey`, otherwise `null`) and one decision for many changes `POST /api/admin/catalog/review-batch/:act` `{ keys }`: the catalog is written once, an unknown key rejects the whole batch.
 - RU: core 0.5.126 — выключенные перки HotM не входят в доход, учтены бонусы вещей с условием. / EN: core 0.5.126 — disabled HotM perks no longer count in income; conditional gear bonuses are included.
 - RU: core 0.5.124 — холод Glacite Tunnels в доходе с добычи по Cold Resistance; в профиле `reaperPeppers`. / EN: core 0.5.124 — Glacite Tunnels Cold counts in mining income by Cold Resistance; `reaperPeppers` in the profile.
 - RU: core 0.5.123 — доход с Pests, добычи и темп Dungeons по условиям игрока; в профиле `dungeons.recentRuns` (этаж и время недавних заходов, без участников). / EN: core 0.5.123 — Pests, mining and Dungeon pace follow the player's own conditions; `dungeons.recentRuns` in the profile (floor and time of recent runs, no party members).

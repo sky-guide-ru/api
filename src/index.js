@@ -796,13 +796,13 @@ const catalogImpact = impactScript ? createImpactRunner({
 }) : null;
 const catalogJob = createCatalogJob({
   dataDir: config.dataDir, impact: catalogImpact, coreVersion: corePkg.version || null, neu: () => neu,
-  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, watchGuard: catalogCore.watchGuard, holdUnreviewed: catalogCore.holdUnreviewed, annotate: catalogCore.annotate, FIELD_LABEL: catalogCore.FIELD_LABEL } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: input => buildCatalog({ ...input, facts: factsLayer.ops() }), onBuilt: c => { corePlan.setCatalog(c); planCat = c; },
+  watch: catalogCore.watchDiff ? { watchDiff: catalogCore.watchDiff, watchGuard: catalogCore.watchGuard, holdUnreviewed: catalogCore.holdUnreviewed, annotate: catalogCore.annotate, groupKey: catalogCore.groupKey, FIELD_LABEL: catalogCore.FIELD_LABEL } : null, loadSkyhanni: () => loadSkyhanni(), loadWiki: () => loadWiki(), build: input => buildCatalog({ ...input, facts: factsLayer.ops() }), onBuilt: c => { corePlan.setCatalog(c); planCat = c; },
   fetch: { items: getItemsResource, skills: getSkillsResource, collections: getCollectionsResource, election: getElection, bingo: getBingoResource },
   disputes: catalogCore.listDisputes ? catalogCore : null, patchesFor: id => patchesOf(id), lastPatchAt: () => lastPatchAt(),
   searchIds: q => (searchItems(q, { limit: 20 }) || []).map(x => x.id),
   mentions: () => livePosts().sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 6).map(p => ({ id: p.id, date: p.date, title: p.srcTitle || p.wikiTitle || '', source: p.source || null, items: (touchedOf(p)?.have || []).slice(0, 40).map(x => ({ id: x.id, name: x.name || x.label || x.id })) })),
 });
-mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need, json: express.json({ limit: '4kb' }) });
+mountCatalogRoutes(app, { job: catalogJob, requireAdmin: auth.requireAdmin, need, json: express.json({ limit: '4kb' }), jsonMany: express.json({ limit: '128kb' }) });
 // Споры источников в справочнике: какие посты Hypixel называют вещь и когда вышел последний патч (данные Hypixel старше — спор не решается за Hypixel)
 // пост об обновлении: номер версии «0.28», «0.27.4» (не «0.5%») или «Patch Notes» без номера
 const PATCH_TITLE = /\b0\.\d{2}(\.\d+)?\b(?![%\d])|Patch Notes/i;

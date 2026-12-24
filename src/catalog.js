@@ -13,6 +13,7 @@ const ITEM = '*item'; // правка «вещь пропала целиком»
 const HISTORY = 30;
 const LOG = 5000; // история правок, вошедших без проверки (review.json → log)
 const SHOWN = 500; // сколько вошедших правок каждого вида показывать на странице
+const MANY = 2000; // правок в одном решении «Принять группу» (очередь 24.12 — 869)
 
 /**
  * @param {{
@@ -194,8 +195,9 @@ export function createCatalogJob(o) {
     return null;
   }
 
-  /** Решение по правке: принять (значение входит сразу) или отклонить (остаётся прошлое) */
-  function decide(key, act) {
+  // одно решение без записи на диск: decide пишет сразу, decideMany — один раз на все правки.
+  // Возвращает правку и true, если поменялась карточка в справочнике (тогда нужен saveCat)
+  function apply(key, act) {
     // косметика уже на сайте: её можно только отклонить (вернуть прежнее значение)
     const cosm = review.watch?.cosmetic?.find(c => c.key === key);
     const ch = review.watch?.other?.find(c => c.key === key) || cosm;
@@ -204,12 +206,39 @@ export function createCatalogJob(o) {
     ch.status = review.decisions[key] = act === 'accept' ? 'accepted' : 'rejected';
     ch.decidedAt = clock();
     const c = cat?.items?.[ch.id];
-    const put = (v, from) => { if (v == null) delete c[ch.field]; else c[ch.field] = v; if (c.from && from) c.from[ch.field] = from; saveCat(); };
-    if (ch.field === ITEM) { if (act === 'accept' && cat?.items?.[ch.id]) { delete cat.items[ch.id]; saveCat(); } }
-    else if (c && act === 'accept' && !cosm) put(ch.after, ch.from);
-    else if (c && act === 'reject' && cosm) put(ch.before, null);
+    const put = (v, from) => { if (v == null) delete c[ch.field]; else c[ch.field] = v; if (c.from && from) c.from[ch.field] = from; return true; };
+    if (ch.field === ITEM) { if (act === 'accept' && cat?.items?.[ch.id]) { delete cat.items[ch.id]; return [ch, true]; } return [ch, false]; }
+    if (c && act === 'accept' && !cosm) return [ch, put(ch.after, ch.from)];
+    if (c && act === 'reject' && cosm) return [ch, put(ch.before, null)];
+    return [ch, false];
+  }
+
+  /** Решение по правке: принять (значение входит сразу) или отклонить (остаётся прошлое) */
+  function decide(key, act) {
+    const [ch, changed] = apply(key, act);
+    if (changed) saveCat();
     saveReview();
     return ch;
+  }
+
+  /**
+   * Одно решение сразу по многим правкам — группе одинаковых (core watch-diff groupKey) или всем, что проверил Claude.
+   * Справочник и решения пишутся один раз: 859 «Принять» по одной — 859 записей всего справочника на диск.
+   * Неизвестный ключ — отказ целиком, без частичных решений (вкладка устарела: обновить и проверить снова).
+   */
+  function decideMany(keys, act) {
+    const list = [...new Set(Array.isArray(keys) ? keys.map(String) : [])];
+    if (!list.length) throw Object.assign(new Error('keys: список правок'), { status: 400 });
+    if (list.length > MANY) throw Object.assign(new Error(`не больше ${MANY} правок за раз`), { status: 400 });
+    if (!['accept', 'reject'].includes(act)) throw Object.assign(new Error('Нет такого действия'), { status: 400 });
+    const known = new Set([...(review.watch?.other || []), ...(review.watch?.cosmetic || [])].map(c => c.key));
+    const miss = list.filter(k => !known.has(k));
+    if (miss.length) throw Object.assign(new Error(`Правка не найдена: ${miss.slice(0, 3).join(', ')}${miss.length > 3 ? ` и ещё ${miss.length - 3}` : ''}`), { status: 404 });
+    let changed = false;
+    for (const k of list) changed = apply(k, act)[1] || changed;
+    if (changed) saveCat();
+    saveReview();
+    return { decided: list.length, act };
   }
 
   /** «Принять сборку»: следующая сборка пройдёт защиту (Hypixel и правда убрал много вещей); пропавшие вещи пойдут в очередь по одной */
@@ -263,10 +292,23 @@ export function createCatalogJob(o) {
     if (!w) return null;
     // в other и косметика из прошлых сборок, и отклонённая владельцем: она придержана, решение за владельцем
     const other = w.other.map(c => row(c, stateOf(c))).sort(byCat);
+    // одинаковые правки у многих вещей (core watch-diff groupKey): одна строка и одно решение на группу
+    const gk = o.watch?.groupKey;
+    const groups = gk ? groupRows(w.other.filter(c => ['unchecked', 'checked'].includes(stateOf(c))), gk) : null;
     const cosmetic = (w.cosmetic || []).map(c => row(c, c.status === 'rejected' ? 'rejected' : 'applied'));
     return { at: w.at, from: w.from, coreChanged: !!w.coreChanged, hypixel: w.hypixel.map(c => row(c, 'applied')), other, cosmetic, code: (w.code || []).map(c => row(c, 'applied')),
       pending: other.filter(r => ['unchecked', 'checked'].includes(r.status)).length, categories: count(other), guard: review.guard ? { ...review.guard, accepted: !!review.guardAccept && review.guardAccept === review.guard.hash } : null, logged: (review.log || []).length,
-      counts: w.counts || null, graph: w.graph || null };
+      counts: w.counts || null, graph: w.graph || null, groups };
+  }
+  // группы из 2+ одинаковых правок, крупные первыми; keys — ровно то, что увидел владелец (для decideMany)
+  function groupRows(list, gk) {
+    const by = new Map();
+    for (const c of list) { const k = gk(c); if (!by.has(k)) by.set(k, []); by.get(k).push(c); }
+    return [...by.values()].filter(l => l.length >= 2).sort((a, b) => b.length - a.length || byCat(a[0], b[0])).map(l => {
+      const c = l[0];
+      return { title: `${FIELD_RU[c.field] || c.field} · ${c.from}`, field: c.field, from: c.from, category: c.category || null, reasons: c.reasons || [], summary: c.summary || '',
+        count: l.length, checked: l.filter(x => stateOf(x) === 'checked').length, names: l.slice(0, 5).map(x => x.name), keys: l.map(x => x.key) };
+    });
   }
   /** Одна правка целиком: значения до и после, разбор, карточка вещи сейчас и где смотреть источник */
   function detail(key) {
@@ -369,7 +411,7 @@ export function createCatalogJob(o) {
   const safeHealth = () => { try { return health(); } catch (e) { console.warn('[справочник] показатели:', e.message); return null; } };
 
   return {
-    run, due, checkHypixel, decide, verdict, queue, watchView, detail, acceptGuard, disputesView, disputeDetail, decideDispute, health, healthList, find, impactView, rerunImpact,
+    run, due, checkHypixel, decide, decideMany, verdict, queue, watchView, detail, acceptGuard, disputesView, disputeDetail, decideDispute, health, healthList, find, impactView, rerunImpact,
     tick: () => (due() ? run({ reason: oldCore() ? 'новая версия core' : 'расписание' }).catch(() => null) : null),
     get: () => cat,
     /** Подменить справочник в памяти (правка фактов владельца легла сразу, до пересборки); на диск не пишется */
@@ -383,7 +425,7 @@ export function createCatalogJob(o) {
 }
 
 /** Страница «Владельцу» → «Справочник»: отчёт и кнопка «Пересобрать сейчас» */
-export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requireAdmin, json = (req, res, next) => next() }) {
+export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requireAdmin, json = (req, res, next) => next(), jsonMany = json }) {
   app.get('/api/admin/catalog', need('catalog.report'), (req, res) => {
     res.set('Cache-Control', 'no-store').json({ ...job.status(), report: job.report() });
   });
@@ -413,6 +455,10 @@ export function mountCatalogRoutes(app, { job, requireAdmin, need = () => requir
   app.get('/api/admin/catalog/health/:metric', need('catalog.report'), wrap(req => job.healthList(req.params.metric)));
   app.get('/api/admin/catalog/find', need('catalog.report'), wrap(req => ({ items: job.find(String(req.query.q || '').slice(0, 80)) })));
   // Правки из NEU/SkyHanni/вики: «Принять» / «Отклонить» (право catalog.review; пока прав нет — только владелец)
+  // Одно решение на много правок: { keys } — группа одинаковых или все проверенные Claude; справочник пишется один раз
+  app.post('/api/admin/catalog/review-batch/:act', need('catalog.review'), jsonMany, (req, res) => {
+    try { res.json({ ...job.decideMany(req.body?.keys, req.params.act), watch: job.watchView() }); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  });
   app.post('/api/admin/catalog/review/:key/:act', need('catalog.review'), (req, res) => {
     try { res.json({ change: job.decide(req.params.key, req.params.act), watch: job.watchView() }); } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });

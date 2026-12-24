@@ -408,3 +408,47 @@ test('после второй сборки пересчёт профилей и�
   job.rerunImpact();
   assert.equal(impact.runs.length, 2);
 });
+
+// Очередь 24.12: 869 правок по одной — 869 записей справочника на диск и 869 нажатий. Одно решение на группу
+test('слежение: одинаковые правки — группой, одно решение на много правок; неизвестный ключ — отказ целиком', async () => {
+  const core = await import('@sky-guide/core/catalog/index.js');
+  const watch = { watchDiff: core.watchDiff, holdUnreviewed: core.holdUnreviewed, annotate: core.annotate, FIELD_LABEL: core.FIELD_LABEL, groupKey: c => `${c.field}|${c.from}|${c.category}` };
+  let edit = null;
+  const build = a => { const c = buildCatalog(a); if (edit) edit(c); return c; };
+  const { job, tick } = makeJob({ watch, build });
+  const set = txt => c => { for (const id of ['HYPERION', 'ENCHANTED_DIAMOND']) { c.items[id].effects = [txt]; c.items[id].from = { ...c.items[id].from, effects: 'neu' }; } };
+  edit = set('Grants +10 Pet Growth.');
+  await job.run();
+  edit = set('Grants +15 Pet Growth.');
+  tick(1000);
+  await job.run();
+  const w = job.watchView();
+  assert.equal(w.pending, 2);
+  assert.equal(w.groups.length, 1);
+  assert.equal(w.groups[0].count, 2);
+  assert.equal(w.groups[0].title, 'описание · neu');
+  assert.deepEqual([...w.groups[0].keys].sort(), w.other.map(r => r.id).sort());
+  // устаревшая вкладка: среди ключей неизвестный — ничего не решено
+  assert.throws(() => job.decideMany([...w.groups[0].keys, 'nope'], 'accept'), e => e.status === 404 && /не найдена: nope/.test(e.message));
+  assert.equal(job.watchView().pending, 2);
+  assert.deepEqual(job.item('HYPERION').effects, ['Grants +10 Pet Growth.'], 'до решения — прошлое значение');
+  assert.throws(() => job.decideMany([], 'accept'), e => e.status === 400);
+  assert.throws(() => job.decideMany(w.groups[0].keys, 'drop'), e => e.status === 400);
+  const app = express();
+  mountCatalogRoutes(app, { job, requireAdmin: (req, res, next) => next(), json: express.json(), jsonMany: express.json({ limit: '128kb' }) });
+  const srv = app.listen(0); const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const r = await fetch(`${base}/api/admin/catalog/review-batch/accept`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys: w.groups[0].keys }) });
+    assert.equal(r.status, 200);
+    const j = await r.json();
+    assert.equal(j.decided, 2);
+    assert.equal(j.watch.pending, 0);
+    assert.equal(j.watch.groups.length, 0, 'решённые правки из групп уходят');
+  } finally { srv.close(); }
+  assert.deepEqual(job.item('HYPERION').effects, ['Grants +15 Pet Growth.']);
+  assert.deepEqual(job.item('ENCHANTED_DIAMOND').effects, ['Grants +15 Pet Growth.']);
+  // без groupKey в core (старая версия) — групп нет, остальное как было
+  const old = makeJob({ watch: { ...watch, groupKey: undefined }, build });
+  await old.job.run();
+  assert.equal(old.job.watchView()?.groups ?? null, null);
+});
