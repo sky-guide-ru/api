@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RU: учёт подвисаний — разделы отдельно для телефона и ПК (`jank.mobile.sections`, `jank.desktop.sections` в файле дня и в `summary()`); сводка пишет разделы у каждого устройства, старый общий список дня подписан «ПК и телефон вместе». Новых сведений о посетителях нет. / EN: jank stats keep sections per device (phone vs desktop); the daily digest lists each device's sections, old combined lists are labelled as such. No new visitor data.
 - RU: core 0.5.126 — выключенные перки HotM не входят в доход, учтены бонусы вещей с условием. / EN: core 0.5.126 — disabled HotM perks no longer count in income; conditional gear bonuses are included.
 - RU: core 0.5.124 — холод Glacite Tunnels в доходе с добычи по Cold Resistance; в профиле `reaperPeppers`. / EN: core 0.5.124 — Glacite Tunnels Cold counts in mining income by Cold Resistance; `reaperPeppers` in the profile.
 - RU: core 0.5.123 — доход с Pests, добычи и темп Dungeons по условиям игрока; в профиле `dungeons.recentRuns` (этаж и время недавних заходов, без участников). / EN: core 0.5.123 — Pests, mining and Dungeon pace follow the player's own conditions; `dungeons.recentRuns` in the profile (floor and time of recent runs, no party members).
