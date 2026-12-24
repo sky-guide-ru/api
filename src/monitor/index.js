@@ -15,7 +15,11 @@ const KEEP_DAYS = 90, MAX_GROUPS = 300, GROUP_TTL = 30 * DAY, ALERT_EVERY = 3 * 
 const BOT_UA = /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|curl|wget|python|node-fetch|axios|go-http|java\//i;
 // Подвисания страницы у посетителей (из браузера, задачи дольше 0,1 с): корзины самого долгого подвисания за открытие раздела
 export const JANK_EDGES = [200, 300, 500, 1000, 2000]; // мс; первая корзина — до 0,2 с, последняя — дольше 2 с
-const emptyJank = () => ({ mobile: { secs: 0, n: 0, ms: 0, reports: 0, worst: JANK_EDGES.map(() => 0).concat(0) }, desktop: { secs: 0, n: 0, ms: 0, reports: 0, worst: JANK_EDGES.map(() => 0).concat(0) }, sections: {} });
+// Разделы — у каждого устройства свои: в общем списке телефон тонул в минутах компьютера (22.12: на «Что делать» телефон
+// дал не меньше 105 подвисаний за 28 минут, а общий список показал 1,4 в минуту). Общий jank.sections остался только
+// в файлах дней до 24.12.2026 — его читаем, но не пишем
+const emptyJankDev = () => ({ secs: 0, n: 0, ms: 0, reports: 0, worst: JANK_EDGES.map(() => 0).concat(0), sections: {} });
+const emptyJank = () => ({ mobile: emptyJankDev(), desktop: emptyJankDev(), sections: {} });
 const MOBILE_UA = /Mobi|Android|iPhone|iPad|iPod/i;
 const MAX_KEYS = 100; // потолок разных меток utm за день: адрес с метками может придумать кто угодно
 
@@ -113,6 +117,8 @@ const sumMaps = (list, f) => list.reduce((acc, d) => { for (const [k, v] of Obje
 const nickCount = d => (typeof d.nicksN === 'number' ? d.nicksN : Object.keys(d.nicks || {}).length + (d.nicksOver || 0));
 const sumArr = (list, f) => list.reduce((acc, d) => f(d).map((v, i) => (acc[i] || 0) + v), []);
 
+const addSections = (acc, map) => { for (const [k, r] of Object.entries(map || {})) { if (!Array.isArray(r)) continue; acc[k] ||= [0, 0]; acc[k][0] += Number(r[0]) || 0; acc[k][1] += Number(r[1]) || 0; } return acc; };
+
 /** Подвисания за период: на ПК и телефоне — подвисаний в минуту, доля открытий раздела с подвисанием дольше 0,5 с, разделы */
 function sumJank(list) {
   const out = {};
@@ -121,11 +127,16 @@ function sumJank(list) {
     const secs = ds.reduce((a, d) => a + d.secs, 0), n = ds.reduce((a, d) => a + d.n, 0), reports = ds.reduce((a, d) => a + d.reports, 0);
     const worst = ds.reduce((acc, d) => d.worst.map((v, i) => (acc[i] || 0) + v), []);
     const over500 = worst.slice(JANK_EDGES.indexOf(500) + 1).reduce((a, b) => a + b, 0);
-    out[dev] = { minutes: Math.round(secs / 60), n, perMin: secs ? Math.round(n / secs * 600) / 10 : null, avgMs: n ? Math.round(ds.reduce((a, d) => a + d.ms, 0) / n) : null, reports, over500 };
+    // Разделы этого устройства: [раздел, в минуту, минут, подвисаний]. Хотя бы 5 минут — или минута и 10 подвисаний:
+    // у телефона минут мало, и раздел, где он подвисает без конца, не должен пропадать из списка
+    const own = ds.reduce((acc, d) => addSections(acc, d.sections), {});
+    const sections = Object.entries(own).filter(([, [s, c]]) => s >= 300 || (s >= 60 && c >= 10))
+      .map(([k, [s, c]]) => [k, Math.round(c / s * 600) / 10, Math.round(s / 60), c]).sort((a, b) => b[1] - a[1] || b[3] - a[3]).slice(0, 8);
+    out[dev] = { minutes: Math.round(secs / 60), n, perMin: secs ? Math.round(n / secs * 600) / 10 : null, avgMs: n ? Math.round(ds.reduce((a, d) => a + d.ms, 0) / n) : null, reports, over500, sections };
   }
+  // Общий список ПК и телефона (старые дни хранили только его): раздел открыт хотя бы 10 минут в сумме
   const secs = {};
-  for (const d of list) for (const [k, [s, n]] of Object.entries(d.jank?.sections || {})) { secs[k] ||= [0, 0]; secs[k][0] += s; secs[k][1] += n; }
-  // Разделы, где подвисает чаще всего (подвисаний в минуту), — только если раздел был открыт хотя бы 10 минут в сумме
+  for (const d of list) { addSections(secs, d.jank?.sections); addSections(secs, d.jank?.mobile?.sections); addSections(secs, d.jank?.desktop?.sections); }
   out.sections = Object.entries(secs).filter(([, [s]]) => s >= 600).map(([k, [s, n]]) => [k, Math.round(n / s * 600) / 10, Math.round(s / 60)]).sort((a, b) => b[1] - a[1]).slice(0, 8);
   return out;
 }
@@ -268,7 +279,8 @@ export function createMonitor({
       const sec = /^[a-z0-9-]{1,24}$/.test(p) ? p : 'other';
       d.secs += secs; d.n += n; d.ms += ms; d.reports++;
       if (n) { const i = JANK_EDGES.findIndex(e => worst <= e); d.worst[i < 0 ? JANK_EDGES.length : i]++; }
-      const sr = cur.jank.sections[sec] || (Object.keys(cur.jank.sections).length < MAX_KEYS ? (cur.jank.sections[sec] = [0, 0]) : null);
+      const own = d.sections ||= {}; // файл дня до 24.12.2026: разделов у устройства ещё нет
+      const sr = own[sec] || (Object.keys(own).length < MAX_KEYS ? (own[sec] = [0, 0]) : null);
       if (sr) { sr[0] += secs; sr[1] += n; }
       any = true;
     }
@@ -489,6 +501,13 @@ export function createMonitor({
   const ru = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const sec = ms => (ms == null ? '—' : ms >= 10_000 ? 'дольше 7 с' : `до ${(ms / 1000).toFixed(1).replace('.', ',')} с`);
   const diff = (a, b) => (!b ? '' : ` (неделю назад ${ru(b)}, ${a >= b ? '+' : ''}${Math.round((a - b) / b * 100)}%)`);
+  // «ПК 0.3 (roadmap 0.5), телефон 4.7 (roadmap 6.1, guides 3)»: разделы — у каждого устройства свои.
+  // День до 24.12.2026 знает только общий список — он идёт отдельно и так и подписан
+  const jankLine = j => {
+    const dev = (k, name) => { const x = j[k]; const top = (x.sections || []).slice(0, 3).map(([s, v]) => `${s} ${v}`).join(', '); return `${name} ${x.perMin ?? '—'}${top ? ` (${top})` : ''}`; };
+    const own = j.desktop.sections?.length || j.mobile.sections?.length;
+    return `${dev('desktop', 'ПК')}, ${dev('mobile', 'телефон')}${!own && j.sections.length ? ` · чаще всего (ПК и телефон вместе): ${j.sections.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}`;
+  };
 
   /** Текст ежедневной сводки за вчера */
   function digestText() {
@@ -510,7 +529,7 @@ export function createMonitor({
       `Просмотры разделов: ${ru(s.views)}`,
       `С телефона: ${s.visitors ? Math.round(s.devices.mobile / s.visitors * 100) : 0}% · вошедших: ${s.who.user}`,
       `Загрузка (у половины): ПК ${sec(s.load.desktop.p50)}, телефон ${sec(s.load.mobile.p50)}`,
-      (s.jank.desktop.minutes || s.jank.mobile.minutes) ? `Подвисания дольше 0,1 с (в минуту): ПК ${s.jank.desktop.perMin ?? '—'}, телефон ${s.jank.mobile.perMin ?? '—'}${s.jank.sections.length ? ` · чаще всего: ${s.jank.sections.slice(0, 3).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}` : null,
+      (s.jank.desktop.minutes || s.jank.mobile.minutes) ? `Подвисания дольше 0,1 с (в минуту): ${jankLine(s.jank)}` : null,
       s.sections.length ? `Разделы: ${s.sections.slice(0, 6).map(([k, v]) => `${k} ${v}`).join(', ')}` : null,
       `Версия сайта: русская ${s.langs.ru}, английская ${s.langs.en}`,
       s.countries.length ? `Страны: ${s.countries.slice(0, 6).map(([k, v]) => `${k} ${v}`).join(', ')}` : null,

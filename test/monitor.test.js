@@ -349,6 +349,30 @@ test('подвисания: счётчики по устройству и раз
   assert.ok(m.summary().today.jank.sections.every(([k]) => /^[a-z0-9-]+$/.test(k)));
 });
 
+test('подвисания: разделы у телефона и ПК свои, старый общий список дня читается и подписан', () => {
+  const dir = tmp();
+  // День, записанный до 24.12.2026: разделы только общим списком, у устройств их нет
+  fs.mkdirSync(path.join(dir, 'metrics', 'days'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'metrics', 'days', '2026-11-22.json'), JSON.stringify({ day: '2026-11-22', jank: {
+    mobile: { secs: 600, n: 30, ms: 6000, reports: 3, worst: [0, 0, 0, 3, 0, 0] },
+    desktop: { secs: 3000, n: 10, ms: 1500, reports: 10, worst: [10, 0, 0, 0, 0, 0] }, sections: { roadmap: [3600, 40] } } }));
+  const t = make({ dir });
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 11; SM-A125F) Chrome/131 Mobile Safari';
+  for (let i = 0; i < 10; i++) t.m.jank({ roadmap: [300, 1, 150, 150] }, { ip: 'pc', ua: UA }); // ПК: 50 минут, 10 подвисаний
+  t.m.jank({ roadmap: [240, 20, 400, 4000], guides: [60, 12, 300, 1800], pets: [30, 1, 120, 120] }, { ip: 'ph', ua: ANDROID });
+  const j = t.m.summary().today.jank;
+  assert.deepEqual(j.desktop.sections, [['roadmap', 0.2, 50, 10]]);
+  // Телефон: 4 минуты «Что делать» с 20 подвисаниями видны, хотя меньше 5 минут; полминуты pets — нет
+  assert.deepEqual(j.mobile.sections, [['guides', 12, 1, 12], ['roadmap', 5, 4, 20]]);
+  assert.deepEqual(j.sections, [['roadmap', 0.6, 54]]); // общий список как раньше: телефон тонет в минутах ПК
+  // Сводка за день до 24.12: разделов по устройствам нет — общий список подписан как общий
+  assert.match(t.m.digestText(), /Подвисания дольше 0,1 с \(в минуту\): ПК 0\.2, телефон 3 · чаще всего \(ПК и телефон вместе\): roadmap 0\.7/);
+  // Сводка за новый день: у каждого устройства свои разделы
+  t.set(T0 + 24 * 3600_000);
+  t.m.summary(); // смена суток (на сервере её делает проверка раз в минуту)
+  assert.match(t.m.digestText(), /Подвисания дольше 0,1 с \(в минуту\): ПК 0\.2 \(roadmap 0\.2\), телефон 6 \(guides 12, roadmap 5\)\n/);
+});
+
 test('один день по клику на столбик: весь блок за день, сравнение с днём раньше, чужие даты — нет', () => {
   const t = make();
   t.m.view({ section: 'money' }, { ip: '1.1.1.1', ua: UA });
