@@ -299,7 +299,8 @@ async function miningEventsNow() {
 const museumDeps = () => ({ constants: neu.constants, catalog: guideDeps.catalog, items: neu.items, price: priceOf, name: id => itemName(id) });
 const stash = createStash(() => ({ pricesKey: () => `${prices.bazaarAt}:${prices.binAt}`, constants: neu.constants, catalog: guideDeps.catalog, price: priceOf, buy: buyPriceOf, name: id => itemName(id), bazaar: id => prices.bazaar.get(id) || null, npc: id => npcPrices.get(id) || 0, owned: collectOwned, items: neu.items, whereToGet: id => getItemRu(id)?.whereToGet || [],
   bin: id => prices.bin.get(id) || null, sold: id => soldStats(prices.sold, id), props: id => itemProps(id, { bazaar: prices.bazaar.has(id) }),
-  quote: quoteOf, value: itemValue, textRefs: textRefsOf }));
+  quote: quoteOf, value: itemValue, textRefs: textRefsOf,
+  planNeeds: v => (planCatalog(), corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, { price: id => buyPriceOf(id) || priceOf(id) || 0 }), { legacy: v.analysis?.roadmap || [] }).needs) }));
 const collectionDeps = () => ({ items: neu.items });
 const minionDeps = m => {
   const owned = collectOwned(m);
