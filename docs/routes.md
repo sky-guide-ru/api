@@ -99,6 +99,7 @@
 - `POST /api/admin/catalog/guard/accept` Параметр `?hash=` — отпечаток увиденной сборки.
 - `POST /api/admin/catalog/impact/run`
 - `POST /api/admin/catalog/rebuild`
+- `POST /api/admin/catalog/review-batch/:act` Тело `{ keys }` — одно решение на много правок (группа одинаковых), справочник пишется один раз.
 - `POST /api/admin/catalog/review/:key/:act`
 - `POST /api/admin/discord/feature/:id/channel`
 - `POST /api/admin/discord/feature/:id/roles`
