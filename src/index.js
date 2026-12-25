@@ -165,7 +165,7 @@ app.use(langMiddleware()); // английская версия (/en/): язык
 const auth = createAuth(process.env, { dataDir: config.dataDir });
 // Поиск и нейросети: обычные адреса открытых разделов (/guides/fishing, /item/HYPERION) с готовым текстом (server/seo)
 // market — живые цены для гайда The Forge (выгодные рецепты), collections — пороги коллекций для «Requires: Mithril X»
-const guideDeps = { priceOf, priceInfo, itemName: id => itemName(id)?.replace(/§./g, ''), get constants() { return neu.constants; }, get items() { return neu.items; },
+const guideDeps = { priceOf, buyPriceOf, priceInfo, itemName: id => itemName(id)?.replace(/§./g, ''), get constants() { return neu.constants; }, get items() { return neu.items; },
   get market() { return moneyMod.marketCtx(); }, get collections() { return moneyMod.craftCollections; },
   // справочник предметов (core/catalog) для общих блоков гайдов; пока он не собран (или задание ещё не создано при старте) — null
   get catalog() { try { return catalogJob.get(); } catch { return null; } } };
