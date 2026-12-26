@@ -4,9 +4,9 @@ import { bankAnalysis } from '@sky-guide/core/analysis/bank.js';
 import { bitsAnalysis } from '@sky-guide/core/analysis/bits.js';
 import { maxwellAnalysis } from '@sky-guide/core/analysis/maxwell.js';
 
-/** constants() — константы NEU: питомцы и бонусы для расчёта удара при сравнении Powers.
+/** constants() и items() — константы и предметы NEU: питомцы, оружие и бонусы для расчёта боя при сравнении Powers.
  * { bank(m), bits(m, { bits, fame }), maxwell(m) } — m может быть null */
-export function wealthViews({ prices, priceOf, itemName, constants = () => ({}), now = () => Date.now() }) {
+export function wealthViews({ prices, priceOf, itemName, constants = () => ({}), items = () => undefined, now = () => Date.now() }) {
   return {
     // Цена улучшения счёта: монеты + Enchanted Gold Block по живой цене Bazaar
     bank: m => (m ? bankAnalysis(m, now(), { blockPrice: prices.bazaar?.get?.('ENCHANTED_GOLD_BLOCK')?.buy || 0 }) : null),
@@ -15,7 +15,7 @@ export function wealthViews({ prices, priceOf, itemName, constants = () => ({}),
       buyPrice: id => prices.bazaar?.get?.(id)?.buy || prices.bin?.get?.(id)?.price || 0,
       itemName, bits: Number(q.bits) || 0, fame: Number(q.fame) || 0,
     }),
-    maxwell: m => (m ? maxwellAnalysis(m, { constants: constants() }) : null),
+    maxwell: m => (m ? maxwellAnalysis(m, { constants: constants(), items: items() }) : null),
   };
 }
 

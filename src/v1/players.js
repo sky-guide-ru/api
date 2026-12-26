@@ -5,7 +5,11 @@ const round = x => (Number.isFinite(Number(x)) ? Math.round(Number(x)) : 0);
 const head = v => ({ player: { name: v.player?.name || null, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0 });
 
 /** Как получают аксессуар (код how из core) */
-export const HOW = { npc: 'NPC', craft: 'крафт', drop: 'дроп', da: 'Dark Auction', bazaar: 'Bazaar', ah: 'аукцион' };
+export const HOW = { npc: 'NPC', craft: 'крафт', drop: 'дроп', trade: 'обмен у NPC', da: 'Dark Auction', bazaar: 'Bazaar', ah: 'аукцион', other: 'другое' };
+
+/** Где действует цена, рецепт (если это крафт или Forge) и почему купить сейчас нельзя */
+const offerOf = r => ({ at: r.forge ? 'forge' : r.at || null, parts: r.parts || null, wait: r.wait || (r.noLots ? 'сейчас нет лотов на аукционе' : null) });
+const needsOf = (...list) => list.filter(Boolean).join('; ') || null;
 
 /** Семейство аксессуара: Talisman → Ring → Artifact — один ключ на всю линейку */
 const familyKey = r => (r.family?.length ? [...r.family].sort()[0] : r.fk || r.id);
@@ -48,7 +52,7 @@ export function missingAccessories(v, q = {}, deps = {}) {
     id: r.id, name: r.name, rarity: r.rarity || null, mp: r.gain,
     price: r.price ? round(r.price) : null, perMp: r.perMp ? round(r.perMp) : null,
     upgradeFrom: r.upgradeFrom || null, tier: Array.isArray(r.tier) ? r.tier : null, stat: r.stat || null,
-    how: r.how || null, howText: HOW[r.how] || null, req: r.req || null,
+    how: r.how || null, howText: HOW[r.how] || null, ...offerOf(r), req: needsOf(r.locked, r.cond, r.req), free: r.free || null,
     where: deps.whereToGet ? whereOf(r.id, deps) : [],
   }));
   const all = rows.length;
@@ -70,8 +74,9 @@ export function accessoriesView(v, q = {}) {
     enrichPrice: acc.enrichPrice ? round(acc.enrichPrice) : null,
     steps: (acc.steps || []).slice(0, q.limit || 20).map(s => ({
       kind: s.kind, id: s.id, target: s.target || null, name: s.name || null, rarity: s.rarity || null, mp: s.gain || 0,
-      cost: s.cost ? round(s.cost) : null, perMp: s.cost && s.gain > 0 ? round(s.cost / s.gain) : null,
+      cost: s.cost ? round(s.cost) : null, slot: s.slot ? round(s.slot) : null, perMp: s.cost && s.gain > 0 ? round(s.cost / s.gain) : null, ...offerOf(s), needs: needsOf(s.locked, s.cond),
     })),
+    outside: (acc.outside || []).map(a => ({ id: a.id, name: a.name || null, rarity: a.rarity || null, mp: a.gain || 0, where: a.where || null, needs: a.locked || null })),
     owned: (acc.list || []).map(a => ({
       id: a.id, name: a.name, rarity: a.rarity || null, mp: a.mp || 0, active: !!a.active, recomb: !!a.recomb,
       reforge: a.reforge || null, enrichment: a.enrichment || null, next: a.next ? a.next.id : null,

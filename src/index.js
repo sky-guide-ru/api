@@ -319,7 +319,7 @@ function wikiItem(id) {
   const lore = (isEn() ? getLoreEn(card.id) : getLoreRu(card.id)) || null;
   return itemPage(card.id, c, { price: priceCard(card.id, c, { info: priceInfo }), quote: x => quoteOf(priceIdOf(x)), lore, abilityText: a => abilityTextFromLore(lore, a.name) || a.desc || null });
 }
-const wealth = wealthViews({ prices, priceOf, itemName, constants: () => neu.constants });
+const wealth = wealthViews({ prices, priceOf, itemName, constants: () => neu.constants, items: () => neu.items });
 const GUEST = { member: { guest: true, inv: {} }, analysis: {} };
 // /v1: куски разделов из разбора (как /api/part/:name), под понятными именами
 const V1_PARTS = { gear: 'gear', progress: 'extras', pets: 'petScore', map: 'map' };
