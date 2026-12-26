@@ -2410,8 +2410,26 @@ components:
               name: { type: [string, 'null'] }
               rarity: { $ref: '#/components/schemas/Rarity' }
               mp: { type: number }
-              cost: { type: [integer, 'null'] }
+              cost: { type: [integer, 'null'], description: Цена вместе с местом в Accessory Bag (slot) }
+              slot: { type: [integer, 'null'], description: 'Слот в Accessory Bag у Jacobus для этого аксессуара: своих слотов уже не хватит. Уже внутри cost' }
               perMp: { type: [integer, 'null'] }
+              at: { type: [string, 'null'], enum: [npc, craft, forge, bazaar, ah, null], description: 'Где действует цена: у NPC, крафт или Forge из материалов (это заметно дешевле готового), Bazaar, аукцион' }
+              parts: { type: [string, 'null'], description: 'Рецепт, если цена — крафта: «48× Sugar + Speed Talisman»' }
+              wait: { type: [string, 'null'], description: 'Почему купить сейчас нельзя: NPC продаёт это только в событие или на аукционе нет лотов' }
+              needs: { type: [string, 'null'], description: 'Невыполненное требование самого аксессуара (Slayer, Catacombs) или условие покупки у NPC' }
+        outside:
+          type: array
+          description: Свои аксессуары вне Accessory Bag — очков не дают, пока не положишь в сумку
+          items:
+            type: object
+            required: [id, mp]
+            properties:
+              id: { type: string }
+              name: { type: [string, 'null'] }
+              rarity: { $ref: '#/components/schemas/Rarity' }
+              mp: { type: number, description: Сколько Accessory Power прибавит }
+              where: { type: [string, 'null'], description: 'Где лежит: Инвентарь, Ender Chest, Backpack 2…' }
+              needs: { type: [string, 'null'], description: Невыполненное требование аксессуара }
         owned:
           type: array
           items:
@@ -2462,9 +2480,13 @@ components:
               upgradeFrom: { type: [string, 'null'], description: Своя младшая версия, если это апгрейд }
               tier: { type: [array, 'null'], items: { type: integer }, description: '[место в линейке, всего]' }
               stat: { type: [string, 'null'], description: Главный стат }
-              how: { type: [string, 'null'], enum: [npc, craft, drop, da, bazaar, ah, null], description: 'Как получить: NPC, крафт, дроп, Dark Auction, Bazaar, аукцион' }
+              how: { type: [string, 'null'], enum: [npc, craft, drop, trade, da, bazaar, ah, other, null], description: 'Как получить: NPC, крафт, дроп, обмен у NPC, Dark Auction, Bazaar, аукцион, другое (событие, квест, веха)' }
               howText: { type: [string, 'null'] }
-              req: { type: [string, 'null'], description: Невыполненное требование рецепта }
+              at: { type: [string, 'null'], enum: [npc, craft, forge, bazaar, ah, null], description: 'Где действует цена: у NPC, крафт или Forge из материалов (это заметно дешевле готового), Bazaar, аукцион' }
+              parts: { type: [string, 'null'], description: 'Рецепт, если цена — крафта: «48× Sugar + Speed Talisman»' }
+              wait: { type: [string, 'null'], description: 'Почему купить сейчас нельзя: NPC продаёт это только в событие или на аукционе нет лотов' }
+              req: { type: [string, 'null'], description: 'Невыполненное требование аксессуара или рецепта, условие покупки у NPC' }
+              free: { type: [string, 'null'], description: 'Аксессуар бесплатный: где и за что его забрать' }
               where:
                 type: array
                 description: Где взять (до 3 способов)

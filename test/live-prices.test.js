@@ -39,7 +39,7 @@ test('котировка аукциона: продать — медиана п�
 
 test('Dark Auction: список с вики, книги и по Bazaar-ID', () => {
   assert.equal(darkAuctionOf('MAGIC_8_BALL').minBid, 20e6);
-  assert.equal(darkAuctionOf('HEGEMONY_ARTIFACT').darker, true);
+  assert.equal(darkAuctionOf('HEGEMONY_ARTIFACT').minBid, 100e6);
   assert.ok(darkAuctionOf('ENCHANTMENT_POWER_6'));
   assert.equal(darkAuctionOf('HYPERION'), null);
 });
@@ -81,14 +81,18 @@ test('линейка аксессуара: ступени по порядку с
   const raw = { C_1: ['C_2', 'C_3'], C_2: ['C_3'] };
   const items = new Map([
     ['C_1', { name: 'Camp I', rarity: 'RARE', lore: ['§7Accessory Power: §6+8', '§7Grants §a+16\ue008 Defense §7while burning.'] }],
-    ['C_2', { name: 'Camp II', rarity: 'EPIC', lore: ['§7Grants §a+17\ue008 Defense §7while burning.'] }],
-    ['C_3', { name: 'Camp III', rarity: 'LEGENDARY', lore: ['§7Mending: §a+9', '§7Grants §a+29\ue008 Defense §7while burning.'] }],
+    ['C_2', { name: 'Camp II', rarity: 'EPIC', lore: ['§7Accessory Power: §6+12', '§7Grants §a+17\ue008 Defense §7while burning.'] }],
+    ['C_3', { name: 'Camp III', rarity: 'LEGENDARY', lore: ['§7Accessory Power: §6+16', '§7Mending: §a+9', '§7Grants §a+29\ue008 Defense §7while burning.'] }],
   ]);
   const f = accessoryFamily('C_2', ['C_2'], raw, items);
   assert.deepEqual(f.steps.map(s => s.id), ['C_1', 'C_2', 'C_3']);
   assert.deepEqual(f.steps.map(s => s.mp), [8, 12, 16]);
   assert.deepEqual(f.steps[2].stats, { Mending: 9, Defense: 29 });
   assert.equal(f.steps[1].inBag, true);
+  // очки — из описания: двойной Hegemony и аксессуар без очков; модели Abicase — не линейка
+  const odd = new Map([['H_1', { rarity: 'LEGENDARY', lore: ['§7Accessory Power: §6+32'] }], ['H_0', { rarity: 'EPIC', lore: ['§7Автоматически сжимает предметы.'] }]]);
+  assert.deepEqual(accessoryFamily('H_0', [], { H_0: ['H_1'] }, odd).steps.map(s => s.mp), [0, 32]);
+  assert.equal(accessoryFamily('ABICASE_REZAR', ['ABICASE_REZAR'], { ABICASE_REZAR: ['ABICASE_SUMSUNG_1'], ABICASE_SUMSUNG_1: ['ABICASE_REZAR'] }), null);
   assert.deepEqual(stepStats(['§7Strength: §c+5', '§7Gives §a+3 Crit Damage§7.']), { Strength: 5, 'Crit Damage': 3 });
 });
 

@@ -11,7 +11,7 @@ import { variantKey } from '@sky-guide/core/market/resale.js';
 import { tx } from '@sky-guide/core/i18n/msg.js';
 import { canSellCopy } from '@sky-guide/core/lib/item-props.js';
 import { displayName } from '@sky-guide/core/names.js';
-import { MP_BY_RARITY } from '@sky-guide/core/parse/gear.js';
+import { loreAp } from '@sky-guide/core/parse/acc-meta.js';
 import { profileMode } from '@sky-guide/core/lib/profile-mode.js';
 import { npcCoinPrice } from '@sky-guide/core/lib/npc-shop.js';
 
@@ -25,7 +25,7 @@ const strip = s => String(s || '').replace(/§./g, '').replace(/[\uE000-\uF8FF]/
 
 /**
  * Что даёт ступень линейки по описанию NEU: «Mending: +9» и «Grants +17 Defense while burning» → { Mending: 9, Defense: 17 }.
- * Accessory Power не берём: это и есть Accessory Power, он считается по редкости.
+ * Accessory Power не берём: он идёт отдельным полем mp.
  */
 export function stepStats(lore = []) {
   const out = {};
@@ -43,13 +43,14 @@ export function stepStats(lore = []) {
 /**
  * Линейка аксессуара: младшие и старшие версии, какие из них есть в сумке и работает ли этот экземпляр
  * (из одной линейки Accessory Power даёт только старший). steps — вся линейка по порядку
- * с названием, редкостью, Accessory Power и статами каждой ступени (карточка показывает, что прибавляется).
+ * с названием, редкостью, Accessory Power (из описания: у Hegemony Artifact он двойной, у части аксессуаров его нет)
+ * и статами каждой ступени (карточка показывает, что прибавляется). Равные версии (модели Abicase) — не ступени.
  */
 export function accessoryFamily(id, bagIds, raw, items) {
   const up = upgradesFor(raw);
-  const higher = up[id] || [];
+  const higher = (up[id] || []).filter(h => !(up[h] || []).includes(id));
   // младшие — от самой младшей: у неё больше всего старших версий
-  const lower = Object.keys(up).filter(k => (up[k] || []).includes(id) && !higher.includes(k))
+  const lower = Object.keys(up).filter(k => (up[k] || []).includes(id) && !(up[id] || []).includes(k))
     .sort((a, b) => (up[b] || []).length - (up[a] || []).length);
   if (!higher.length && !lower.length) return null;
   const inBag = new Set(bagIds);
@@ -57,7 +58,7 @@ export function accessoryFamily(id, bagIds, raw, items) {
   const step = x => {
     const it = items?.get(x);
     const rarity = it?.rarity || null;
-    return { id: x, name: displayName(x, items), rarity, mp: MP_BY_RARITY[rarity] || 0, stats: stepStats(it?.lore), inBag: inBag.has(x) };
+    return { id: x, name: displayName(x, items), rarity, mp: loreAp(it?.lore) || 0, stats: stepStats(it?.lore), inBag: inBag.has(x) };
   };
   return {
     lower: lower.map(x => ({ id: x, inBag: inBag.has(x) })),

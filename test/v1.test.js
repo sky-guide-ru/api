@@ -45,9 +45,11 @@ const VIEW = {
         { id: 'SPEED_ARTIFACT', name: 'Speed Artifact', rarity: 'RARE', gain: 5, price: 50000, perMp: 10000, upgradeFrom: 'Speed Talisman', family: ['SPEED_TALISMAN', 'SPEED_RING', 'SPEED_ARTIFACT'], tier: [3, 3], how: 'craft' },
         { id: 'FEATHER_TALISMAN', name: 'Feather Talisman', rarity: 'COMMON', gain: 3, price: 300, perMp: 100, family: ['FEATHER_TALISMAN', 'FEATHER_RING'], tier: [1, 2], how: 'npc', req: 'Feather VI' },
         { id: 'FEATHER_RING', name: 'Feather Ring', rarity: 'UNCOMMON', gain: 5, price: 9000, perMp: 1800, family: ['FEATHER_TALISMAN', 'FEATHER_RING'], tier: [2, 2], how: 'craft' },
-        { id: 'BAT_TALISMAN', name: 'Bat Talisman', rarity: 'RARE', gain: 8, price: 0, perMp: null, family: ['BAT_TALISMAN'], how: 'drop' },
+        { id: 'BAT_TALISMAN', name: 'Bat Talisman', rarity: 'RARE', gain: 8, price: 0, perMp: null, family: ['BAT_TALISMAN'], how: 'drop', locked: 'Catacombs 5', req: 'Bat V' },
       ],
-      steps: [{ kind: 'buy', id: 'FEATHER_TALISMAN', name: 'Feather Talisman', rarity: 'COMMON', cost: 300, gain: 3 }, { kind: 'tier', id: 'SPEED_TALISMAN', target: 'SPEED_RING', name: 'Speed Ring', cost: 1000, gain: 2 }, { kind: 'enrich', id: 'X', name: 'X', cost: 4e6, gain: 0 }],
+      steps: [{ kind: 'buy', id: 'FEATHER_TALISMAN', name: 'Feather Talisman', rarity: 'COMMON', cost: 300, gain: 3 }, { kind: 'tier', id: 'SPEED_TALISMAN', target: 'SPEED_RING', name: 'Speed Ring', cost: 1000, gain: 2 }, { kind: 'enrich', id: 'X', name: 'X', cost: 4e6, gain: 0 },
+        { kind: 'buy', id: 'ZOMBIE_RING', name: 'Zombie Ring', rarity: 'UNCOMMON', cost: 6e6, slot: 5e6, gain: 8, locked: 'Zombie Slayer 7' }],
+      outside: [{ id: 'RIFT_PRISM', name: 'Rift Prism', rarity: 'RARE', gain: 8, where: 'Backpack 2', replaces: null, locked: null }],
     },
     gear: {
       networth: { total: 1e9 + 0.4, items: 8e8, pets: 1e8, sacks: 5e7, essence: 2e7, museum: 2e7, coins: 1e7 },
@@ -323,6 +325,10 @@ test('недостающие аксессуары: по одному на лин
   const bat = body.items.find(r => r.id === 'BAT_TALISMAN');
   assert.deepEqual(bat.where, [{ text: 'Дроп с Bat в Spooky Festival', coins: null }, { text: 'Обмен на 64 Bits', coins: null }], 'Bits — не монеты');
   assert.equal(bat.howText, 'дроп');
+  assert.equal(bat.req, 'Catacombs 5; Bat V', 'требование самого аксессуара и его рецепта');
+  assert.deepEqual([bat.at, bat.parts, bat.wait, bat.free], [null, null, null, null]);
+  const row = more => missingAccessories({ analysis: { acc: { missing: [{ id: 'X', name: 'X', gain: 3, price: 5, how: 'trade', ...more }] } } }).items[0];
+  assert.deepEqual([row({ at: 'npc', cond: 'Social 3' }).howText, row({ at: 'npc', cond: 'Social 3' }).req, row({ how: 'other', free: 'забери у Bramass Beastslayer' }).free], ['обмен у NPC', 'Social 3', 'забери у Bramass Beastslayer']);
 
   const cheap = await get(base, `${T.replace('{name}', 'Steve').replace('{profile}', 'Apple')}?sort=price&maxPrice=20000&upgrades=0`, T, { headers: h });
   assert.deepEqual(cheap.body.items.map(r => r.id), ['FEATHER_RING'], 'без апгрейдов своих и не дороже maxPrice');
@@ -336,7 +342,15 @@ test('аксессуары, networth и улучшения предмета по
   const h = { 'X-API-Key': PLAYER_KEY };
   const acc = await get(base, '/v1/players/Steve/profiles/Apple/accessories', '/v1/players/{name}/profiles/{profile}/accessories', { headers: h });
   assert.equal(acc.body.magicalPower, 120);
-  assert.deepEqual(acc.body.steps.map(s => [s.kind, s.perMp]), [['buy', 100], ['tier', 500], ['enrich', null]]);
+  assert.deepEqual(acc.body.steps.map(s => [s.kind, s.perMp]), [['buy', 100], ['tier', 500], ['enrich', null], ['buy', 750_000]]);
+  assert.deepEqual(acc.body.steps.at(-1), { kind: 'buy', id: 'ZOMBIE_RING', target: null, name: 'Zombie Ring', rarity: 'UNCOMMON', mp: 8, cost: 6e6, slot: 5e6, perMp: 750_000, at: null, parts: null, wait: null, needs: 'Zombie Slayer 7' });
+  // крафт или Forge дешевле готового — рецепт; NPC ушёл или условие покупки не видно в профиле — сказано, почему сейчас не купить
+  const view = { analysis: { acc: { missing: [], steps: [{ kind: 'buy', id: 'EXPERIENCE_RING', cost: 61_000, gain: 5, at: 'craft', parts: '72× Enchanted Lapis Lazuli + Experience Talisman' }, { kind: 'buy', id: 'CAKE_BAG', cost: 250_000, gain: 5, at: 'npc', wait: 'только в New Year Celebration' },
+    { kind: 'buy', id: 'SHADY_RING', cost: 500_000, gain: 5, at: 'npc', cond: '1 покупка на Dark Auction' }, { kind: 'buy', id: 'OLD', cost: 5, gain: 5, at: 'ah', noLots: true },
+    { kind: 'buy', id: 'TITANIUM_TALISMAN', cost: 1_800_000, gain: 5, at: 'craft', forge: true, parts: '2× Refined Titanium' }] } } };
+  assert.deepEqual(accessoriesView(view).steps.map(s => [s.at, s.parts, s.wait, s.needs]), [['craft', '72× Enchanted Lapis Lazuli + Experience Talisman', null, null], ['npc', null, 'только в New Year Celebration', null],
+    ['npc', null, null, '1 покупка на Dark Auction'], ['ah', null, 'сейчас нет лотов на аукционе', null], ['forge', '2× Refined Titanium', null, null]]);
+  assert.deepEqual(acc.body.outside, [{ id: 'RIFT_PRISM', name: 'Rift Prism', rarity: 'RARE', mp: 8, where: 'Backpack 2', needs: null }]);
   assert.equal(acc.body.owned[0].next, 'SPEED_RING');
 
   const nw = await get(base, '/v1/players/Steve/profiles/Apple/networth?limit=1', '/v1/players/{name}/profiles/{profile}/networth', { headers: h });
