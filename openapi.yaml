@@ -1062,6 +1062,9 @@ paths:
         `{ kind, title, steps[], place { name, island, coords, warp }, total }` (тот же разбор, что `/v1/items/{id}/obtain`, или шаг квеста из справочника).
         Поле `slayers` — готовность к боссам Slayer по тирам: `{ key, name, level, rule { arrows, ferocityMult, note, src }, tiers[{ tier, open, verdict, kills, attempts, weapon, weaponKind, armor, pet, ttk, survive, lack }] }`;
         `rule` — какой урон принимает босс (факты справочника со ссылкой на вики).
+        Поле `stage` — этап игрока: `{ id, index, label, branches }`; `branches` — этап каждого занятия отдельно (`combat`, `mining`, `farming`, `fishing`,
+        `foraging`, `hunting`), а `id` и `label` — выбранного направления, без выбора — общий. `how` шага: `buy`, `farm`, `farm-or-buy`, `make` (сделать
+        самому: крафт, Forge, Kat), `gift` (отдают бесплатно), `do`.
       security: [{ ApiKey: [] }]
       parameters:
         - $ref: '#/components/parameters/Nick'

@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from '@sky-guide/core/config.js';
 import { neu, loadNeu, getItem, itemName } from '@sky-guide/core/neu.js';
 import { auctionCacheSize } from '@sky-guide/core/prices.js';
-import { prices, auctionHooks, refreshBazaar, refreshAuctions, loadHistory, priceInfo, priceOf, buyPriceOf, quoteOf, petPriceOf, priceTrend, refreshEndedAuctions, saveHistory, pricesReady, loadLowestBin } from '@sky-guide/core/prices.js';
+import { prices, auctionHooks, refreshBazaar, refreshAuctions, loadHistory, priceInfo, priceOf, buyPriceOf, lotsOf, quoteOf, petPriceOf, priceTrend, refreshEndedAuctions, saveHistory, pricesReady, loadLowestBin } from '@sky-guide/core/prices.js';
 import { backfillHistory } from '@sky-guide/core/market/backfill.js';
 import { refreshMayor } from '@sky-guide/core/analysis/money.js';
 import { mountPriceRoutes } from './routes/prices.js';
@@ -298,11 +298,13 @@ async function miningEventsNow() {
   // Mining Fiesta: идёт ли сейчас и шансы Cole на выборах — из данных календаря, без трекера
   return { ...(miningEvents.get() || { at: null, islands: [] }), fiesta: fiestaOutlook() };
 }
+// Рынок для «Что делать» (core advisor makeCtx): почём купить и сколько лотов на аукционе
+const planMarket = { price: id => buyPriceOf(id) || priceOf(id) || 0, lots: lotsOf };
 const museumDeps = () => ({ constants: neu.constants, catalog: guideDeps.catalog, items: neu.items, price: priceOf, name: id => itemName(id) });
 const stash = createStash(() => ({ pricesKey: () => `${prices.bazaarAt}:${prices.binAt}`, constants: neu.constants, catalog: guideDeps.catalog, price: priceOf, buy: buyPriceOf, name: id => itemName(id), bazaar: id => prices.bazaar.get(id) || null, npc: id => npcPrices.get(id) || 0, owned: collectOwned, items: neu.items, whereToGet: id => getItemRu(id)?.whereToGet || [],
   bin: id => prices.bin.get(id) || null, sold: id => soldStats(prices.sold, id), props: id => itemProps(id, { bazaar: prices.bazaar.has(id) }),
   quote: quoteOf, value: itemValue, textRefs: textRefsOf,
-  planNeeds: v => (planCatalog(), corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, { price: id => buyPriceOf(id) || priceOf(id) || 0 }), { legacy: v.analysis?.roadmap || [] }).needs) }));
+  planNeeds: v => (planCatalog(), corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, planMarket), { legacy: v.analysis?.roadmap || [] }).needs) }));
 const collectionDeps = () => ({ items: neu.items });
 const minionDeps = m => {
   const owned = collectOwned(m);
@@ -356,7 +358,7 @@ app.use(mcp.router); // до входа на сайт: у /mcp свой вход
 auth.setMcp?.(mcp.oauth); // список подключений и «Отозвать» на /account
 // Новый расчёт «Что делать» на графе справочника (core plan/view.js): направления, шаги по выбранному, занятия. Один расчёт для /v1 … /route и для страницы сайта (/api/route)
 const routeView = (v, q = {}) => (planCatalog(), { player: { name: v.player?.name, uuid: v.player?.uuid || null }, profile: v.member?.profileName || null, updatedAt: v.updatedAt || 0,
-    ...corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, { price: id => buyPriceOf(id) || priceOf(id) || 0 }), { style: q.style, focus: q.focus, max: q.max, legacy: v.analysis?.roadmap || [],
+    ...corePlan.planView(advisorCtx(v.member, v.analysis?.acc, v.analysis?.gear, planMarket), { style: q.style, focus: q.focus, max: q.max, legacy: v.analysis?.roadmap || [],
       // «как выполнить» по шагам: тот же разбор, что у карточки предмета (NPC, остров, варп, координаты, цена), с требованиями этого игрока
       obtain: id => obtainGuide(id, { neu, prices, getCollections: () => moneyMod.craftCollections, member: v.member }) }) });
 app.use('/v1', createV1({
@@ -1115,7 +1117,7 @@ mountCollectRoutes(app, { getUuid: async req => (await req.sbView()).member?.uui
 mountGreenhouseRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest && !req.sbWant, clientIp: req => auth.clientIp(req), ...greenhouseDeps });
 // Скрытые шаги плана: у вошедшего владельца профиля хранятся на сервере (видны на всех его устройствах)
 mountHiddenRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
-mountPlanView(app, { getView: req => req.sbView(), price: id => buyPriceOf(id) || priceOf(id) || 0 });
+mountPlanView(app, { getView: req => req.sbView(), market: planMarket });
 mountHeroBgRoutes(app, { getView: req => req.sbView(), isGuest: req => !!req.sbGuest });
 // План покупок с правками игрока: убрать шаг, добавить свою вещь (у гостя список в браузере, сервер только считает)
 mountCartRoutes(app, { getView: (req, o) => req.sbView(o), isGuest: req => !!req.sbGuest, price: buyPriceOf, name: id => itemName(id)?.replace(/§./g, '') || id,
