@@ -29,3 +29,12 @@ test('ИИ-советчик не отправляет чужой профиль 
   assert.doesNotMatch(state, /ensureViewAdvice|refreshViewAdvice/);
   assert.match(attach, /r\.post\('\/refresh'[\s\S]*refreshViewAdvice/);
 });
+
+test('лента и графики — только при живом аккаунте; удалили аккаунт — стираем память и файлы истории', () => {
+  const view = index.slice(index.indexOf('const account = [want.player'), index.indexOf('const tracked = account'));
+  assert.match(view, /auth\.users\.get\(n\)/, 'аккаунт проверяется на каждом ответе, а не по historyKey в памяти');
+  assert.match(index, /const tracked = account && !hideTracked && !!v\.historyKey;/);
+  assert.match(index, /\.\.\.\(tracked \? \{\} : \{ feed: \[\], history: \[\], historyKey: null \}\)/);
+  assert.match(index, /auth\.events\.on\('removed', name => \{ players\.forget\(name, \{ files: true \}\)/);
+  assert.match(index, /auth\.events\.on\('renamed', from => \{ players\.forget\(from\)/);
+});
