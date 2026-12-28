@@ -2,7 +2,7 @@
 //   справочник — core/catalog (fact.js: resolve, factCard, why — та же логика, что `npm run fact` в core);
 //   всё остальное — те же ручки /v1, что у сайта, бота и мода (вызов внутри сервера с ключом подключения).
 // Каждый ответ заканчивается строкой «Источник»: версия и дата сборки справочника, ссылка на страницу сайта.
-import { resolve, factCard, why, nameOf, mechanicCard } from '@sky-guide/core/catalog/fact.js';
+import { resolve, factCard, why, nameOf, mechanicCard, confident } from '@sky-guide/core/catalog/fact.js';
 import { publicSections, sectionMd } from '../seo/render.js';
 
 const MAX = 60_000; // символов в одном ответе: больше Claude всё равно не нужно за раз
@@ -106,7 +106,12 @@ export function createTools(d) {
       inputSchema: { type: 'object', properties: { query: str('Название или id вещи/узла'), mode: str('Режим профиля', { enum: MODES }), depth: { type: 'integer', minimum: 1, maximum: 12, description: 'Глубина (по умолчанию 7)' } }, required: ['query'] },
       run(a) {
         const cat = needCat();
-        const id = pick(cat, String(a.query || ''))[0].id;
+        const q = String(a.query || '');
+        const hits = pick(cat, q);
+        // неточное совпадение («Master Mode» → Minister) — список на выбор, а не цепочка про чужое
+        const hit = confident(hits, q, cat);
+        if (!hit) return `Точного совпадения с «${q}» в справочнике нет, ближайшие: ${hits.slice(0, 5).map(h => `${nameOf(cat, h.id)} (\`${h.id}\`)`).join(', ')}. Если нужное среди них — повтори requirements с его id.${source('поиск по справочнику')}`;
+        const id = hit.id;
         const gameMode = a.mode && a.mode !== 'normal' ? a.mode : undefined;
         return `${why(cat, id, { gameMode, depth: Math.min(12, Math.max(1, Number(a.depth) || 7)) })}${source(`id ${id} · ${siteLink(d.site(), id)}`)}`;
       },
