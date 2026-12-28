@@ -620,9 +620,12 @@ app.use('/api', (req, res, next) => {
     if (!peek) perf.profileView(!!v.member && v.updatedAt < t0);
     // У друзей с аккаунтом сайт хранит историю постоянно: она видна только им самим и владельцу
     // Ник берём уже определённый (по uuid или русской раскладке спросить могли иначе)
-    const hideTracked = (!self || u?.publicAccount) && !u?.admin && [want.player, v.player?.name, fixNick(want.player)].some(n => n && auth.users.get(n));
+    // Аккаунт проверяем на каждом ответе: удалённый аккаунт не открывает свою старую историю, даже пока профиль в памяти
+    const account = [want.player, v.player?.name, fixNick(want.player)].some(n => n && auth.users.get(n));
+    const hideTracked = (!self || u?.publicAccount) && !u?.admin && account;
     // tracked — у профиля есть лента и история (у игрока аккаунт на сайте, core players.js keepHistory): иначе сайт прячет эти блоки
-    return { owner: false, self: self && (!u?.publicAccount || normalizeUuidForView(v.member?.uuid) === u.uuid), want, ...v, tracked: !hideTracked && !!v.historyKey, ...(hideTracked ? { feed: [], history: [], historyKey: null } : {}) };
+    const tracked = account && !hideTracked && !!v.historyKey;
+    return { owner: false, self: self && (!u?.publicAccount || normalizeUuidForView(v.member?.uuid) === u.uuid), want, ...v, tracked, ...(tracked ? {} : { feed: [], history: [], historyKey: null }) };
   };
   next();
 });
@@ -657,6 +660,10 @@ const liveAdvisor = attachLiveAdvisor({
 // Удалили или переименовали аккаунт друга — его чат с советчиком удаляется или переезжает вместе с ним
 auth.events.on('removed', name => { try { liveAdvisor.forgetUser(name); } catch (e) { console.warn('[советчик]', e.message); } });
 auth.events.on('renamed', (from, to) => { try { liveAdvisor.renameUser(from, to); } catch (e) { console.warn('[советчик]', e.message); } });
+// Удалили аккаунт — его лента и графики уходят из памяти и с диска (data/history, только файлы этого игрока; владельца не трогаем).
+// Переименовали — старый ник больше не показывает историю из памяти; файлы по uuid остаются за тем же игроком
+auth.events.on('removed', name => { players.forget(name, { files: true }).then(r => { if (r.views || r.files) console.log(`[история] аккаунт удалён: память ${r.views}, файлов ${r.files}`); }).catch(e => console.warn('[история]', e.message)); });
+auth.events.on('renamed', from => { players.forget(from).catch(e => console.warn('[история]', e.message)); });
 
 // ---------- API ----------
 function hideCoopMates(m) {
