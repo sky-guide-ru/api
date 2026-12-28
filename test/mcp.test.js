@@ -265,3 +265,22 @@ test('слежение за Hypixel: очередь и ответы только
   assert.deepEqual(got, [['s', 'p1', 'live'], ['v', 'k', 'ok']]);
   assert.equal(t('watch_news_submit').annotations.readOnlyHint, false);
 });
+
+test('расход ключа Hypixel: только владельцу, только счётчики, дни 1–14', async () => {
+  const asked = [];
+  const tools = createTools({ site: () => 'https://x', catalog: () => null, meta: () => null, v1: async () => ({ status: 200, body: {} }),
+    hypixelLimit: () => 300, hypixelUsage: n => { asked.push(n); return [{ day: '2026-12-28', total: 42, peak5m: { n: 9, at: '2026-12-28T15:00:00.000Z' } }]; } });
+  const t = tools.find(x => x.name === 'hypixel_usage');
+  await assert.rejects(t.run({}, { admin: false }), /владельца/);
+  const out = JSON.parse(await t.run({ days: 99 }, { admin: true }));
+  assert.equal(out.limitPer5m, 300);
+  assert.equal(out.days[0].peak5m.n, 9);
+  await t.run({}, { admin: true });
+  assert.deepEqual(asked, [14, 7]);
+  assert.equal(t.annotations.readOnlyHint, true);
+});
+
+test('без счётчика расхода инструмента нет', () => {
+  const tools = createTools({ site: () => 'https://x', catalog: () => null, meta: () => null, v1: async () => ({ status: 200, body: {} }) });
+  assert.equal(tools.find(x => x.name === 'hypixel_usage'), undefined);
+});

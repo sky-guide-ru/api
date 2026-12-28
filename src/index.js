@@ -339,6 +339,8 @@ const mcp = createMcp({ clientIp: req => auth.clientIp(req),
     site: () => publicConfig(process.env).siteUrl || 'https://sky-guide.ru',
     catalog: () => catalogJob.get(), meta: () => catalogJob.meta(),
     price: id => { const c = catalogJob.get(); return c ? priceCard(id, c, { info: priceInfo }) : null; },
+    // расход ключа Hypixel по дням и часам (только владелец; core lib/key-usage summary)
+    hypixelUsage: n => keyUsage.summary(n), hypixelLimit: () => apiStats.snapshot()?.hypixel?.limit || HYPIXEL_LIMIT,
     // слежение за Hypixel: очередь для Claude по расписанию (только владелец)
     watch: {
       queue: () => ({ ai: hypixelNewsJob.ai(), news: hypixelNewsJob.queue(), changes: catalogJob.queue() }),
