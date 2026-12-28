@@ -1932,6 +1932,15 @@ components:
         npcSell: { type: [number, 'null'] }
         price: { type: [object, 'null'], additionalProperties: true }
         lore: { type: [array, 'null'], items: { type: string } }
+        kings:
+          type: [object, 'null']
+          description: 'Только у KING_TALISMAN: очередь Dwarven Kings. С кем игрок уже говорил, Hypixel не отдаёт'
+          properties:
+            names: { type: array, items: { type: string } }
+            rebuy: { type: object, additionalProperties: true, description: 'У кого и за сколько купить снова, если вещь уже была' }
+            start: { type: integer, description: 'Начало текущего дня SkyBlock, мс' }
+            step: { type: integer, description: 'Сколько правит один король, мс' }
+            order: { type: string, description: 'Номера в names подряд, день за днём, с текущего' }
     CatalogItem:
       type: object
       required: [id, sources]
