@@ -249,18 +249,18 @@ export function createTools(d) {
       async run(a, c) { admin(c); soft(() => d.watch.verdict(a.key, { verdict: a.verdict, why: a.why, by: 'claude-schedule' })); return 'Принято'; },
     });
   }
-  // Расход ключа Hypixel (только владелец): сколько запросов с ключом ушло по дням, по часам UTC, пик за 5 минут.
-  // Только счётчики сайта — ни данных игроков, ни новых запросов в Hypixel. d.hypixelUsage(days) → core keyUsage.summary
-  if (d.hypixelUsage) {
+  // Статистика страницы «Сервер» (только владелец, только чтение): посещения по дням, нагрузка и расход ключа Hypixel по часам.
+  // Только суммы: без IP, ников, текстов ошибок и отзывов. Новых запросов в Hypixel нет. d.serverStats(days) — api index.js
+  if (d.serverStats) {
     tools.push({
-      name: 'hypixel_usage', title: 'Расход ключа Hypixel',
-      description: 'Только владелец. Сколько запросов с ключом сайт отправил в Hypixel: по дням (до 14) — всего, пик за любые 5 минут подряд (лимит ключа считается за 5 минут), число по каждому часу UTC, самый людный и самый тихий час. Время UTC (Екатеринбург = UTC+5). Для заявки на ключ Hypixel.',
-      inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 14, description: 'Сколько последних дней (по умолчанию 7)' } } },
-      annotations: { title: 'Расход ключа Hypixel', ...ro },
+      name: 'server_stats', title: 'Статистика сервера сайта',
+      description: 'Только владелец. Данные страницы «Сервер» суммами: посещения по дням (посетители, просмотры, телефон, /en/, страны, разделы, источники, загрузка, подвисания, число ошибок) за до 90 дней и по часам за последние до 7 суток — запросы к сайту, скорость, CPU и память, запросы к Hypixel с ключом и пик за 5 минут (лимит ключа считается за 5 минут). Часы — UTC (Екатеринбург = UTC+5). Без IP, ников и текстов ошибок.',
+      inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 90, description: 'Сколько последних дней (по умолчанию 7; по часам — не больше 7)' } } },
+      annotations: { title: 'Статистика сервера сайта', ...ro },
       async run(a, c) {
         if (!c?.admin) { const e = new Error('Только для владельца сайта'); e.soft = true; throw e; }
-        const n = Math.min(14, Math.max(1, Number(a?.days) || 7));
-        return clip(json({ limitPer5m: d.hypixelLimit?.() ?? null, days: d.hypixelUsage(n) }), 60_000);
+        const n = Math.min(90, Math.max(1, Number(a?.days) || 7));
+        return clip(json(d.serverStats(n)), 120_000);
       },
     });
   }

@@ -340,7 +340,8 @@ const mcp = createMcp({ clientIp: req => auth.clientIp(req),
     catalog: () => catalogJob.get(), meta: () => catalogJob.meta(),
     price: id => { const c = catalogJob.get(); return c ? priceCard(id, c, { info: priceInfo }) : null; },
     // расход ключа Hypixel по дням и часам (только владелец; core lib/key-usage summary)
-    hypixelUsage: n => keyUsage.summary(n), hypixelLimit: () => apiStats.snapshot()?.hypixel?.limit || HYPIXEL_LIMIT,
+    // статистика «Сервера» суммами для владельца: без ошибок списком, почты, тревог, IP и ников
+    serverStats: n => serverStatsFor(n),
     // слежение за Hypixel: очередь для Claude по расписанию (только владелец)
     watch: {
       queue: () => ({ ai: hypixelNewsJob.ai(), news: hypixelNewsJob.queue(), changes: catalogJob.queue() }),
@@ -933,6 +934,19 @@ app.get('/api/admin/status', need('server.status', 'server.hypixel'), (req, res)
 });
 // Посещения, ошибки, тревоги и почта — блоки на странице «Сервер»
 const VISIT_KEYS = ['today', 'yesterday', 'week', 'month', 'quarter', 'prev', 'days', 'geo'];
+// Коннектор владельца (mcp server_stats): то же, что страница «Сервер», только суммы. Ошибки — числом (в текстах бывают ники и адреса),
+// без почты, Discord и тревог. По часам — perf за последние до 7 суток: запросы к сайту, скорость, CPU, память, Hypixel с ключом и пик за 5 минут
+function serverStatsFor(days) {
+  const m = monitor.summary();
+  const p = perf.period(Math.min(7, days) * 24);
+  return {
+    tz: m.tz, hoursAreUtc: true,
+    visits: { today: m.today, yesterday: m.yesterday, week: m.week, month: m.month, quarter: m.quarter, prev: m.prev,
+      days: (m.days || []).slice(-days) },
+    server: { hours: p.hours, requests: p.requests, e5: p.e5, p50: p.p50, p95: p.p95, peak: p.peak, cache: p.cache, sys: p.sys,
+      hypixel: p.hypixel, routes: [...(p.routes || [])].sort((x, y) => y.n - x.n).slice(0, 20), perHour: p.perHour },
+  };
+}
 app.get('/api/admin/monitor', need('server.visits', 'server.errors'), (req, res) => {
   const m = { ...monitor.summary(), geo: geo.info() };
   if (notOwner(req)) {
