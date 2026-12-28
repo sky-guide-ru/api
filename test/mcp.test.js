@@ -136,6 +136,8 @@ test('полный вход владельца → MCP: initialize, tools/list, 
     assert.equal(miss.isError, true);
     assert.match(miss.content[0].text, /ничего не нашлось/);
     assert.match((await call('mechanic', { query: 'Double Hook' })).content[0].text, /Sea Creature/);
+    // по-русски словарь знает мало: просьба английского названия, а не «такого нет»
+    assert.match((await call('mechanic', { query: 'Абракадабра' })).content[0].text, /^По-русски «Абракадабра» в словаре не нашлось: повтори mechanic с английским названием/);
 
     // ручки /v1 — через тот же API; игрок, гайд, рынок
     assert.match((await call('player', { name: 'Steve', section: 'accessories/missing' })).content[0].text, /\/v1\/players\/Steve\/profiles\/selected\/accessories\/missing/);

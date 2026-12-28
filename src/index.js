@@ -12,7 +12,7 @@ import { createFactsLayer, mountFactsRoutes } from './catalog-facts.js';
 import * as corePlan from '@sky-guide/core/plan/index.js';
 import { makeCtx as advisorCtx } from '@sky-guide/core/advisor/lib/util.js';
 import { rankFor } from '@sky-guide/core/rank.js';
-import { bingoRawFor, statusFor, knownStatus, skyblockNews } from '@sky-guide/core/live.js';
+import { bingoRawFor, skyblockNews } from '@sky-guide/core/live.js';
 import { guildFor } from '@sky-guide/core/guild.js';
 import express from 'express';
 import path from 'node:path';
@@ -558,13 +558,13 @@ function excludedFromStats({ uuid, name, profileId }) {
 // не дожидаясь, пока профиль игрока запишут в таблицу заново
 const knownGuilds = new Map();
 const guildForBoard = (uuid, opts) => guildFor(uuid, opts).then(g => { if (g) knownGuilds.set(uuid, g); if (knownGuilds.size > 5000) knownGuilds.delete(knownGuilds.keys().next().value); return g; });
-const board = createLeaderboard({ file: path.join(config.dataDir, 'leaderboard.json'), isExcluded: boardFilter.isExcluded, guildOf: uuid => knownGuilds.get(uuid), onlineOf: uuid => { const s = knownStatus(uuid); return s?.online ? { island: s.island || null } : null; } });
+const board = createLeaderboard({ file: path.join(config.dataDir, 'leaderboard.json'), isExcluded: boardFilter.isExcluded, guildOf: uuid => knownGuilds.get(uuid) });
 // Свой основной профиль владельца обновляет state.js, а не players.js — кладём его в рейтинг так же, как чужие.
 // Только когда цены загружены: иначе богатство = одни монеты
 const recordOwner = () => { if (state.status === 'ok' && state.member && pricesReady()) board.record({ player: state.player, member: state.member, analysis: state.analysis, updatedAt: state.updatedAt }); };
 bus.on('profile', recordOwner); bus.on('prices', recordOwner);
 bus.on('profile', () => warmEnAnalysis()); bus.on('prices', () => warmEnAnalysis());
-const players = createPlayers({ owner: () => state, ownerName: () => config.player, maxViews: 60, diskCache: createDiskCache({ dir: path.join(config.dataDir, 'hypixel-cache'), expire: { prefix: 'p_', ms: DISK_TTL_MS } }), rankFor, guildFor: guildForBoard, bingoFor: bingoRawFor, bingoEvent, statusFor, historyFiles, keepHistory: name => !!auth.users.get(name), onUpdate: v => board.record(v) });
+const players = createPlayers({ owner: () => state, ownerName: () => config.player, maxViews: 60, diskCache: createDiskCache({ dir: path.join(config.dataDir, 'hypixel-cache'), expire: { prefix: 'p_', ms: DISK_TTL_MS } }), rankFor, guildFor: guildForBoard, bingoFor: bingoRawFor, bingoEvent, historyFiles, keepHistory: name => !!auth.users.get(name), onUpdate: v => board.record(v) });
 auth.setProfileLookup(name => players.profileNames(name)); // проверка профиля друга на /account
 // Гость и обычный Discord-аккаунт делят один лимит разных профилей на IP за 10 минут. Парольные роли работают как раньше.
 const guestLimiter = createGuestLimiter({ max: Number(process.env.GUEST_PLAYERS_PER_10MIN) || 30 });
@@ -609,7 +609,8 @@ app.use('/api', (req, res, next) => {
       checkPublicPrivacy(state);
       const mine = !req.sbGuest && (self || !home) && (!u?.publicAccount || normalizeUuidForView(state.member?.uuid) === u.uuid);
       // Лента событий и история владельца — то, что сайт копит сам (когда играл, что покупал). Посторонним — нет
-      return { owner: true, self: mine, want, ...state, ...((mine && !u?.publicAccount) || u?.admin ? {} : { feed: [], history: [] }) };
+      const tracked = !!((mine && !u?.publicAccount) || u?.admin);
+      return { owner: true, self: mine, want, ...state, tracked, ...(tracked ? {} : { feed: [], history: [] }) };
     }
     // Свой профиль друга обновляется чаще (раз в минуту, пока открыт), чужие — раз в 3 минуты
     const t0 = Date.now();
@@ -620,7 +621,8 @@ app.use('/api', (req, res, next) => {
     // У друзей с аккаунтом сайт хранит историю постоянно: она видна только им самим и владельцу
     // Ник берём уже определённый (по uuid или русской раскладке спросить могли иначе)
     const hideTracked = (!self || u?.publicAccount) && !u?.admin && [want.player, v.player?.name, fixNick(want.player)].some(n => n && auth.users.get(n));
-    return { owner: false, self: self && (!u?.publicAccount || normalizeUuidForView(v.member?.uuid) === u.uuid), want, ...v, ...(hideTracked ? { feed: [], history: [], historyKey: null } : {}) };
+    // tracked — у профиля есть лента и история (у игрока аккаунт на сайте, core players.js keepHistory): иначе сайт прячет эти блоки
+    return { owner: false, self: self && (!u?.publicAccount || normalizeUuidForView(v.member?.uuid) === u.uuid), want, ...v, tracked: !hideTracked && !!v.historyKey, ...(hideTracked ? { feed: [], history: [], historyKey: null } : {}) };
   };
   next();
 });
@@ -716,6 +718,8 @@ app.get('/api/state', async (req, res) => {
     parts: partVersions({ member: v.member, analysis: v.analysis }),
     member: m ? { ...lightMember(m), inv: undefined, collections: undefined, coop: m.coop ? { members: m.coop.members } : null, apiDisabled: !!m.inv?.apiDisabled, museum: m.museum ? { status: m.museum.status, value: m.museum.value, appraisal: m.museum.appraisal, count: m.museum.count } : null } : null,
     analysis: analysisFor(v.analysis),
+    // Лента и графики есть только у профилей с аккаунтом на сайте (у остальных сайт их не копит): tracked прячет пустые блоки
+    tracked: !!v.tracked,
     feed: v.feed.slice(0, 60),
     // Для мини-графика на «Обзоре» хватает стоимости за 30 дней; полная история всех показателей — /api/history
     history: sliceRange(v.history, 30 * 24 * 3600_000).map(h => ({ t: h.t, nw: h.nw })),
@@ -769,8 +773,8 @@ app.get('/api/history', async (req, res) => {
   res.json({
     points: sliceRange(all, days * 24 * 3600_000),
     since: all[0]?.t || null,
-    // У чужого профиля без аккаунта история живёт только пока его смотрят: так и пишем на странице
-    tracked: !!(v.owner || v.historyKey),
+    // Историю копят только профили с аккаунтом на сайте: у остальных её нет совсем
+    tracked: !!v.tracked,
   });
 });
 
