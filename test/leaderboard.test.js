@@ -39,6 +39,13 @@ test('рейтинг: тег гильдии у ника, без названия
   assert.equal(r.rows.find(x => x.name === 'Alex').guild, null);
 });
 
+test('рейтинг: ни «в сети», ни острова — за чужими игроками не следим', () => {
+  const b = make({ onlineOf: () => ({ island: 'Hub' }) });
+  b.record(view('Steve', 'aaa'));
+  const row = b.top('networth').rows.find(x => x.name === 'Steve');
+  assert.ok(!('online' in row) && !('island' in row), 'в строке рейтинга нет статуса в сети');
+});
+
 test('рейтинг: гильдия без тега — с названием; свежая гильдия из кэша сайта сразу', () => {
   const known = new Map([['bbb', { name: 'ShikanokoNoko', tag: null }], ['ccc', null]]);
   const b = make({ guildOf: u => known.get(u) });
