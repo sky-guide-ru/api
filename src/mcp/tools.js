@@ -240,5 +240,20 @@ export function createTools(d) {
       async run(a, c) { admin(c); soft(() => d.watch.verdict(a.key, { verdict: a.verdict, why: a.why, by: 'claude-schedule' })); return 'Принято'; },
     });
   }
+  // Статистика страницы «Сервер» (только владелец, только чтение): посещения по дням, нагрузка и расход ключа Hypixel по часам.
+  // Только суммы: без IP, ников, текстов ошибок и отзывов. Новых запросов в Hypixel нет. d.serverStats(days) — api index.js
+  if (d.serverStats) {
+    tools.push({
+      name: 'server_stats', title: 'Статистика сервера сайта',
+      description: 'Только владелец. Данные страницы «Сервер» суммами: посещения по дням (посетители, просмотры, телефон, /en/, страны, разделы, источники, загрузка, подвисания, число ошибок) за до 90 дней и по часам за последние до 7 суток — запросы к сайту, скорость, CPU и память, запросы к Hypixel с ключом и пик за 5 минут (лимит ключа считается за 5 минут). Часы — UTC (Екатеринбург = UTC+5). Без IP, ников и текстов ошибок.',
+      inputSchema: { type: 'object', properties: { days: { type: 'integer', minimum: 1, maximum: 90, description: 'Сколько последних дней (по умолчанию 7; по часам — не больше 7)' } } },
+      annotations: { title: 'Статистика сервера сайта', ...ro },
+      async run(a, c) {
+        if (!c?.admin) { const e = new Error('Только для владельца сайта'); e.soft = true; throw e; }
+        const n = Math.min(90, Math.max(1, Number(a?.days) || 7));
+        return clip(json(d.serverStats(n)), 120_000);
+      },
+    });
+  }
   return tools;
 }

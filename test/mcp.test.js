@@ -265,3 +265,21 @@ test('слежение за Hypixel: очередь и ответы только
   assert.deepEqual(got, [['s', 'p1', 'live'], ['v', 'k', 'ok']]);
   assert.equal(t('watch_news_submit').annotations.readOnlyHint, false);
 });
+
+test('статистика сервера: только владельцу, дни 1–90, только чтение', async () => {
+  const asked = [];
+  const tools = createTools({ site: () => 'https://x', catalog: () => null, meta: () => null, v1: async () => ({ status: 200, body: {} }),
+    serverStats: n => { asked.push(n); return { visits: { days: [{ day: '2026-12-28', visitors: 9 }] }, server: { hypixel: { calls: 42, peak5m: 9, limit: 300 } } }; } });
+  const t = tools.find(x => x.name === 'server_stats');
+  await assert.rejects(t.run({}, { admin: false }), /владельца/);
+  const out = JSON.parse(await t.run({ days: 999 }, { admin: true }));
+  assert.equal(out.server.hypixel.peak5m, 9);
+  await t.run({}, { admin: true });
+  assert.deepEqual(asked, [90, 7]);
+  assert.equal(t.annotations.readOnlyHint, true);
+});
+
+test('без статистики сервера инструмента нет', () => {
+  const tools = createTools({ site: () => 'https://x', catalog: () => null, meta: () => null, v1: async () => ({ status: 200, body: {} }) });
+  assert.equal(tools.find(x => x.name === 'server_stats'), undefined);
+});
