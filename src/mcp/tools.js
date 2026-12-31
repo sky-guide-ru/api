@@ -1,9 +1,8 @@
 // Инструменты коннектора Sky Guide для Claude (/mcp). Своих данных и расчётов здесь нет:
-//   справочник — core/catalog (fact.js: resolve, factCard, why — та же логика, что `npm run fact` в core);
+//   справочник — core/catalog (fact.js: resolve, factCard, requirementsText — та же логика, что `npm run fact` в core);
 //   всё остальное — те же ручки /v1, что у сайта, бота и мода (вызов внутри сервера с ключом подключения).
 // Каждый ответ заканчивается строкой «Источник»: версия и дата сборки справочника, ссылка на страницу сайта.
-import { resolve, factCard, why, nameOf } from '@sky-guide/core/catalog/fact.js';
-import { GLOSSARY } from '@sky-guide/core/guides/glossary.js';
+import { resolve, factCard, nameOf, mechanicCard, confident, requirementsText } from '@sky-guide/core/catalog/fact.js';
 import { publicSections, sectionMd } from '../seo/render.js';
 
 const MAX = 60_000; // символов в одном ответе: больше Claude всё равно не нужно за раз
@@ -107,35 +106,30 @@ export function createTools(d) {
       inputSchema: { type: 'object', properties: { query: str('Название или id вещи/узла'), mode: str('Режим профиля', { enum: MODES }), depth: { type: 'integer', minimum: 1, maximum: 12, description: 'Глубина (по умолчанию 7)' } }, required: ['query'] },
       run(a) {
         const cat = needCat();
-        const id = pick(cat, String(a.query || ''))[0].id;
+        const q = String(a.query || '');
+        const hits = pick(cat, q);
+        // неточное совпадение («Master Mode» → Minister) — список на выбор, а не цепочка про чужое
+        const hit = confident(hits, q, cat);
+        if (!hit) return `Точного совпадения с «${q}» в справочнике нет, ближайшие: ${hits.slice(0, 5).map(h => `${nameOf(cat, h.id)} (\`${h.id}\`)`).join(', ')}. Если нужное среди них — повтори requirements с его id.${source('поиск по справочнику')}`;
+        const id = hit.id;
         const gameMode = a.mode && a.mode !== 'normal' ? a.mode : undefined;
-        return `${why(cat, id, { gameMode, depth: Math.min(12, Math.max(1, Number(a.depth) || 7)) })}${source(`id ${id} · ${siteLink(d.site(), id)}`)}`;
+        // сет — части и их требования, питомец — его вещь, босс — где появляется; пустая цепочка — «в справочнике нет», а не «требований нет»
+        return `${requirementsText(cat, id, { gameMode, depth: Math.min(12, Math.max(1, Number(a.depth) || 7)) })}${source(`id ${id} · ${siteLink(d.site(), id)}`)}`;
       },
     },
     {
       name: 'mechanic', title: 'Что даёт механика',
       description: 'Объяснение механики, стата, валюты, места или события SkyBlock из словаря подсказок Sky Guide (как на сайте) и связанные узлы справочника: например Fairy Souls, слоты миньонов, Magical Power, Double Hook, Hotspot, Bits, Copper.',
-      inputSchema: { type: 'object', properties: { query: str('Название механики на русском или английском'), ...lang }, required: ['query'] },
+      inputSchema: { type: 'object', properties: { query: str('Название механики, стата или термина по-английски, как в игре (Strength, Double Hook, Mayor Paul): русские названия словарь почти не знает'), ...lang }, required: ['query'] },
       run(a) {
-        const q = String(a.query || '').trim().toLowerCase();
+        const q = String(a.query || '').trim();
         if (q.length < 2) return 'Нужно хотя бы 2 символа';
-        const hits = Object.entries(GLOSSARY).map(([key, g]) => {
-          const names = [g.title, ...(g.names || []), key].filter(Boolean).map(s => String(s).toLowerCase());
-          const score = names.some(n => n === q) ? 0 : names.some(n => n.startsWith(q) || q.startsWith(n)) ? 1 : names.some(n => n.includes(q)) ? 2 : 9;
-          return { key, g, score };
-        }).filter(x => x.score < 9).sort((x, y) => x.score - y.score).slice(0, 4);
-        const out = hits.map(({ key, g }) => [`## ${g.title || g.names?.[0] || key} (${g.kind || 'mech'})`, g.text, ...(g.how || []).map(s => `- ${s}`), g.warp ? `Warp: ${g.warp}` : '', g.items?.length ? `Предметы: ${g.items.join(', ')}` : ''].filter(Boolean).join('\n'));
-        const cat = d.catalog();
-        const nodes = cat ? resolve(cat, String(a.query), { limit: 3 }).filter(h => cat.nodes[h.id]) : [];
-        const seen = new Set();
-        for (const h of nodes.slice(0, 2)) {
-          out.push(factCard(cat, h.id, { edgeCap: 10 }));
-          // у узла есть NPC обмена (Fairy Souls → Tia): что он даёт — часть ответа о механике
-          const ex = cat.nodes[h.id]?.exchange;
-          if (ex && cat.nodes[ex] && !seen.has(ex)) { seen.add(ex); out.push(factCard(cat, ex, { edgeCap: 6 })); }
-        }
-        if (!out.length) return `В словаре и справочнике нет «${a.query}». Попробуй search.${source()}`;
-        return `${out.join('\n\n')}${source('словарь подсказок core/guides/glossary.js')}`;
+        // словарь подсказок и узлы справочника — тем же кодом, что инструмент mechanic у советчика (core catalog/fact.js)
+        const text = mechanicCard(d.catalog(), q);
+        // по-русски словарь знает мало: попросить английское название, как в игре, а не отвечать «такого нет»
+        if (!text && /[а-яё]/i.test(q)) return `По-русски «${q}» в словаре не нашлось: повтори mechanic с английским названием, как в игре (Strength, Fairy Souls, Mayor Paul), или найди его через search.${source()}`;
+        if (!text) return `В словаре и справочнике нет «${a.query}». Попробуй search.${source()}`;
+        return `${text}${source('словарь подсказок core/guides/glossary.js')}`;
       },
     },
     {
